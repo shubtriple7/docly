@@ -1,0 +1,28 @@
+{
+  "name": "docly",
+  "version": "1.0.0",
+  "description": "Docly — ONLYOFFICE Desktop Editors Suite for Documents, Spreadsheets & PDFs",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "desktop": "electron .",
+    "app": "electron .",
+    "web": "node server.js",
+    "serve": "npx serve -l 3000 ."
+  },
+  "keywords": [
+    "docly",
+    "onlyoffice",
+    "desktop-editors",
+    "pdf-editor",
+    "docx",
+    "xlsx",
+    "word-processor",
+    "spreadsheet"
+  ],
+  "author": "Antigravity",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^45.4.1"
+  }
+}

@@ -1,14 +1,15 @@
 /**
  * Docly Thumbnail Drawer
- * Generates and caches page thumbnails, tracks active page, handles page jump.
+ * Generates and caches crisp 2x retina thumbnails, tracks active page, and handles page jump.
  */
 
 export class ThumbnailDrawer {
   constructor(eventBus) {
     this.eventBus = eventBus;
-    this.cache = new Map(); // pageNum -> thumbnail dataURL / canvas
+    this.cache = new Map(); // pageNum -> thumbnail dataURL
     this.container = null;
     this.activePageNum = 1;
+    this.totalPages = 0;
   }
 
   init(containerElement) {
@@ -23,6 +24,10 @@ export class ThumbnailDrawer {
     if (this.container) {
       this.container.innerHTML = '';
     }
+  }
+
+  setTotalPages(total) {
+    this.totalPages = total;
   }
 
   async renderThumbnail(page, pageNum) {
@@ -59,17 +64,24 @@ export class ThumbnailDrawer {
     }
 
     try {
-      const scale = 0.22;
-      const viewport = page.getViewport({ scale });
+      const thumbScale = 0.22;
+      const dpr = 2.0; // Render at 2x display size for retina sharpness
+      const viewport = page.getViewport({ scale: thumbScale });
+
       const canvas = document.createElement('canvas');
-      canvas.width = viewport.width;
-      canvas.height = viewport.height;
+      canvas.width = Math.round(viewport.width * dpr);
+      canvas.height = Math.round(viewport.height * dpr);
       const ctx = canvas.getContext('2d');
 
-      await page.render({ canvasContext: ctx, viewport }).promise;
+      const transform = [dpr, 0, 0, dpr, 0, 0];
+      await page.render({ canvasContext: ctx, viewport, transform }).promise;
 
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
       this.cache.set(pageNum, dataUrl);
+
+      // Release canvas memory
+      canvas.width = 0;
+      canvas.height = 0;
 
       box.innerHTML = '';
       const img = document.createElement('img');
@@ -99,9 +111,5 @@ export class ThumbnailDrawer {
     if (statusPage && this.totalPages) {
       statusPage.textContent = `Page ${pageNum} of ${this.totalPages}`;
     }
-  }
-
-  setTotalPages(count) {
-    this.totalPages = count;
   }
 }

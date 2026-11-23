@@ -1667,6 +1667,12 @@ body[data-app-view="editor"] #editor-view {
   margin-bottom: 24px;
 }
 
+.pdf-page-sheet {
+  border: none !important;
+  padding: 0 !important;
+  box-sizing: content-box !important;
+}
+
 .page-edit-overlay {
   position: absolute;
   top: 0;

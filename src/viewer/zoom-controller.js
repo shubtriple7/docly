@@ -1,6 +1,7 @@
 /**
  * Docly Zoom Controller
- * Manages document zoom levels, fit-width/fit-page calculations and zoom events.
+ * Manages document zoom levels, anchor preservation, smooth gestures, and sharp re-renders.
+ * Eliminates permanent CSS transform scaling so canvases render at true 1:1 device pixels.
  */
 
 export class ZoomController {
@@ -9,13 +10,108 @@ export class ZoomController {
     this.eventBus = eventBus;
     this.minZoom = 25;
     this.maxZoom = 400;
+    this.gestureTimer = null;
+    this.isGesturing = false;
   }
 
-  setZoom(level) {
+  init() {
+    this.bindWheelZoom();
+  }
+
+  bindWheelZoom() {
+    const stage = document.getElementById('editor-stage');
+    if (!stage) return;
+
+    stage.addEventListener(
+      'wheel',
+      (e) => {
+        if (e.ctrlKey) {
+          e.preventDefault();
+          const current = this.store.getState().zoomLevel || 100;
+          const delta = e.deltaY < 0 ? 10 : -10;
+          const next = Math.max(this.minZoom, Math.min(this.maxZoom, current + delta));
+          this.setZoom(next, e.clientX, e.clientY, true);
+        }
+      },
+      { passive: false }
+    );
+  }
+
+  setZoom(level, anchorX = null, anchorY = null, isGesture = false) {
     const clamped = Math.max(this.minZoom, Math.min(this.maxZoom, Math.round(level)));
+    const previousZoom = this.store.getState().zoomLevel || 100;
+
+    // Viewport anchor preservation
+    const stage = document.getElementById('editor-stage');
+    const stageRect = stage ? stage.getBoundingClientRect() : null;
+    const targetX =
+      anchorX !== null && stageRect ? anchorX - stageRect.left : stage ? stage.clientWidth / 2 : 0;
+    const targetY =
+      anchorY !== null && stageRect ? anchorY - stageRect.top : stage ? stage.clientHeight / 2 : 0;
+
+    const prevRatio = previousZoom / 100;
+    const newRatio = clamped / 100;
+    const docX = stage ? (stage.scrollLeft + targetX) / prevRatio : 0;
+    const docY = stage ? (stage.scrollTop + targetY) / prevRatio : 0;
+
     this.store.setState({ zoomLevel: clamped });
-    this.applyZoom(clamped);
-    this.eventBus.emit('zoom:changed', clamped);
+    this.updateUIControls(clamped);
+
+    const viewport = document.getElementById('paper-viewport');
+    const isDocxOrSheet =
+      document.body.getAttribute('data-app-view') === 'editor' &&
+      !document.getElementById('docx-container')?.classList.contains('hidden');
+
+    if (isGesture) {
+      this.isGesturing = true;
+      // Instant temporary CSS transform feedback during gesture
+      if (viewport) {
+        viewport.style.transform = `scale(${newRatio / prevRatio})`;
+        viewport.style.transformOrigin = `${targetX}px ${targetY}px`;
+      }
+
+      if (this.gestureTimer) clearTimeout(this.gestureTimer);
+      this.gestureTimer = setTimeout(() => {
+        this.isGesturing = false;
+        if (viewport) {
+          viewport.style.transform = 'none';
+          viewport.style.transformOrigin = '';
+        }
+        if (stage) {
+          stage.scrollLeft = Math.round(docX * newRatio - targetX);
+          stage.scrollTop = Math.round(docY * newRatio - targetY);
+        }
+        this.eventBus.emit('zoom:changed', { zoomLevel: clamped, previousZoom });
+      }, 150);
+      return;
+    }
+
+    // Direct zoom change (ribbon buttons, slider, presets)
+    if (viewport) {
+      if (isDocxOrSheet) {
+        // For DOCX / non-canvas documents, CSS scale is appropriate
+        viewport.style.transform = `scale(${newRatio})`;
+        viewport.style.transformOrigin = 'top center';
+      } else {
+        // For PDF, strictly NO CSS transform; sharp canvas re-rendering handles sizing
+        viewport.style.transform = 'none';
+        viewport.style.transformOrigin = '';
+      }
+    }
+
+    if (stage) {
+      stage.scrollLeft = Math.round(docX * newRatio - targetX);
+      stage.scrollTop = Math.round(docY * newRatio - targetY);
+    }
+
+    return new Promise((resolve) => {
+      const timer = setTimeout(resolve, 800);
+      this.eventBus.once('pdf:rendered', () => {
+        clearTimeout(timer);
+        resolve();
+      });
+      this.eventBus.emit('zoom:changed', { zoomLevel: clamped, previousZoom });
+    });
   }
 
   zoomIn(step = 10) {
@@ -33,27 +129,22 @@ export class ZoomController {
   }
 
   fitWidth(stageElement, contentWidth = 794) {
-    if (!stageElement) return;
-    const stageWidth = stageElement.clientWidth - 80;
+    const stage = stageElement || document.getElementById('editor-stage');
+    if (!stage) return;
+    const stageWidth = stage.clientWidth - 80;
     const ratio = Math.floor((stageWidth / contentWidth) * 100);
     this.setZoom(ratio);
   }
 
   fitPage(stageElement, contentHeight = 1123) {
-    if (!stageElement) return;
-    const stageHeight = stageElement.clientHeight - 80;
+    const stage = stageElement || document.getElementById('editor-stage');
+    if (!stage) return;
+    const stageHeight = stage.clientHeight - 80;
     const ratio = Math.floor((stageHeight / contentHeight) * 100);
     this.setZoom(ratio);
   }
 
-  applyZoom(level) {
-    const scale = level / 100;
-    const viewport = document.getElementById('paper-viewport');
-    if (viewport) {
-      viewport.style.transform = `scale(${scale})`;
-      viewport.style.transformOrigin = 'top center';
-    }
-
+  updateUIControls(level) {
     const zoomLabel = document.getElementById('zoom-percentage-label');
     if (zoomLabel) {
       zoomLabel.textContent = `${level}%`;

@@ -1,10 +1,12 @@
 /**
  * Docly PDF In-Place Text Engine
- * Line grouping, baseline positioning, metric-matched inline editing, and state-backed commits.
+ * Line grouping, paragraph reflow, baseline positioning, metric-matched inline editing,
+ * and state-backed commits with shared WYSIWYG rendering.
  */
 
 import { ColorSampler } from './color-sampler.js';
 import { FontResolver } from './font-resolver.js';
+import { MetricMatcher } from './metric-matcher.js';
 import { MaskManager } from './mask-manager.js';
 
 export class TextEngine {
@@ -12,6 +14,7 @@ export class TextEngine {
     this.store = store;
     this.eventBus = eventBus;
     this.activeEditors = new Map();
+    this.paragraphs = new Map(); // pageNum -> Array of paragraph objects
   }
 
   buildTextOverlay(pageWrap, overlay, canvas, textContent, pageNum, viewport, page) {
@@ -26,32 +29,28 @@ export class TextEngine {
 
       const tx = item.transform;
       // Convert baseline coordinates (tx[4], tx[5]) to viewport coordinates
-      const [x, y] = viewport.convertToViewportPoint(tx[4], tx[5]);
+      const [vx, vy] = viewport.convertToViewportPoint(tx[4], tx[5]);
       const pdfFontSize = Math.sqrt(tx[0] * tx[0] + tx[1] * tx[1]);
       const fontSizePx = pdfFontSize * viewport.scale;
 
       const width = item.width ? item.width * viewport.scale : text.length * fontSizePx * 0.55;
       const height = fontSizePx * 1.25;
-      const top = y - height + 2;
 
       const fontMeta = FontResolver.resolveFont(item, page, textContent);
+      const top = MetricMatcher.getTopFromBaseline(vy, fontSizePx, fontMeta.ascent);
 
       rawItems.push({
         text,
-        left: x,
+        left: vx,
         top,
-        baselineY: y,
+        baselineY: vy,
         width,
         height,
         pdfX: tx[4],
         pdfY: tx[5],
         fontSizePx,
         pdfFontSize,
-        fontFamily: fontMeta.fontFamily,
-        fontWeight: fontMeta.fontWeight,
-        fontStyle: fontMeta.isItalic ? 'italic' : 'normal',
-        isBold: fontMeta.isBold,
-        isItalic: fontMeta.isItalic
+        fontMeta
       });
     });
 
@@ -83,13 +82,17 @@ export class TextEngine {
         curLine.height = Math.max(curLine.height, item.height);
         if (needSpace) curLine.parts.push(' ');
         curLine.parts.push(item.text);
-        if (item.isBold) curLine.isBold = true;
+        if (item.fontMeta.isBold) curLine.fontMeta.isBold = true;
       } else {
         lines.push(curLine);
         curLine = { ...item, parts: [item.text] };
       }
     });
     if (curLine) lines.push(curLine);
+
+    // Detect paragraphs (lines sharing same left edge & uniform line spacing)
+    const pageParas = this.detectParagraphs(lines, pageNum);
+    this.paragraphs.set(pageNum, pageParas);
 
     // Create interactive blocks for each line
     lines.forEach((line) => {
@@ -112,6 +115,24 @@ export class TextEngine {
         sampledBg
       );
 
+      // Metric matching for exact width and letter-spacing
+      const metrics = MetricMatcher.matchMetrics(
+        fullText,
+        line.width,
+        line.fontMeta.primaryFamily,
+        line.fontSizePx,
+        line.fontMeta.fontWeight,
+        line.fontMeta.fontStyle
+      );
+
+      line.fontSizePx = metrics.fontSizePx;
+      line.letterSpacingPx = metrics.letterSpacingPx;
+      line.top = MetricMatcher.getTopFromBaseline(
+        line.baselineY,
+        metrics.fontSizePx,
+        line.fontMeta.ascent
+      );
+
       const lineId = `line_${pageNum}_${Math.round(line.pdfX)}_${Math.round(line.pdfY)}`;
 
       const block = document.createElement('div');
@@ -123,6 +144,21 @@ export class TextEngine {
       block.style.height = `${Math.max(line.height + 2, 16)}px`;
       block.title = 'Click to edit text inline';
       block.dataset.currentText = fullText;
+      block.dataset.originalText = fullText;
+      block.dataset.pageNum = String(pageNum);
+      block.dataset.lineId = lineId;
+      block.dataset.fontFamily = line.fontMeta.fontFamily;
+      block.dataset.primaryFamily = line.fontMeta.primaryFamily;
+      block.dataset.fontWeight = line.fontMeta.fontWeight;
+      block.dataset.fontStyle = line.fontMeta.fontStyle;
+      block.dataset.fontSizePx = String(metrics.fontSizePx);
+      block.dataset.letterSpacingPx = String(metrics.letterSpacingPx);
+      block.dataset.ttfFile = line.fontMeta.ttfFile;
+      block.dataset.pdfFontSize = String(line.pdfFontSize);
+      block.dataset.pdfX = String(line.pdfX);
+      block.dataset.pdfY = String(line.pdfY);
+      block.dataset.sampledBg = sampledBg;
+      block.dataset.sampledText = sampledText;
 
       block.addEventListener('click', (e) => {
         const state = this.store.getState();
@@ -136,7 +172,9 @@ export class TextEngine {
           sampledText,
           pageNum,
           viewport,
-          maskManager
+          maskManager,
+          e.clientX,
+          e.clientY
         );
       });
 
@@ -144,6 +182,49 @@ export class TextEngine {
     });
   }
 
+  /**
+   * Group lines into logical paragraph blocks.
+   */
+  detectParagraphs(lines, pageNum) {
+    const paras = [];
+    let curPara = null;
+
+    lines.forEach((line) => {
+      if (!curPara) {
+        curPara = {
+          id: `para_${pageNum}_0`,
+          left: line.left,
+          maxWidth: line.width,
+          lines: [line]
+        };
+        return;
+      }
+
+      const prevLine = curPara.lines[curPara.lines.length - 1];
+      const sameLeft = Math.abs(line.left - curPara.left) <= 6;
+      const lineGap = line.baselineY - prevLine.baselineY;
+      const consistentGap = lineGap > 0 && lineGap <= prevLine.height * 2.0;
+
+      if (sameLeft && consistentGap) {
+        curPara.lines.push(line);
+        curPara.maxWidth = Math.max(curPara.maxWidth, line.width);
+      } else {
+        paras.push(curPara);
+        curPara = {
+          id: `para_${pageNum}_${paras.length}`,
+          left: line.left,
+          maxWidth: line.width,
+          lines: [line]
+        };
+      }
+    });
+    if (curPara) paras.push(curPara);
+    return paras;
+  }
+
+  /**
+   * In-place contenteditable editing with exact font, caret placement, and paragraph reflow.
+   */
   startInPlaceEdit(
     block,
     line,
@@ -152,7 +233,9 @@ export class TextEngine {
     sampledText,
     pageNum,
     viewport,
-    maskManager
+    maskManager,
+    clientX,
+    clientY
   ) {
     if (block.classList.contains('editing')) return;
     block.classList.add('editing');
@@ -174,10 +257,11 @@ export class TextEngine {
     editor.spellcheck = false;
     editor.textContent = currentVal;
 
-    editor.style.fontFamily = line.fontFamily;
+    editor.style.fontFamily = `"${line.fontMeta.primaryFamily}", ${line.fontMeta.fontFamily}`;
     editor.style.fontSize = `${line.fontSizePx}px`;
-    editor.style.fontWeight = line.fontWeight;
-    editor.style.fontStyle = line.fontStyle;
+    editor.style.fontWeight = line.fontMeta.fontWeight;
+    editor.style.fontStyle = line.fontMeta.fontStyle;
+    editor.style.letterSpacing = line.letterSpacingPx ? `${line.letterSpacingPx}px` : 'normal';
     editor.style.color = sampledText;
     editor.style.backgroundColor = sampledBg;
     editor.style.lineHeight = `${Math.round(line.height)}px`;
@@ -190,18 +274,34 @@ export class TextEngine {
     editor.style.display = 'inline-block';
     editor.style.boxSizing = 'border-box';
     editor.style.padding = '0 2px';
+    editor.style.textRendering = 'geometricPrecision';
+    editor.style.webkitFontSmoothing = 'antialiased';
 
     block.appendChild(editor);
     editor.focus();
 
-    // Place caret at end without selecting all (avoids erasing text on typing)
+    // Place caret at click point or collapse to end without selecting all
     const sel = window.getSelection();
     if (sel) {
-      const range = document.createRange();
-      range.selectNodeContents(editor);
-      range.collapse(false);
-      sel.removeAllRanges();
-      sel.addRange(range);
+      if (clientX !== undefined && clientY !== undefined && document.caretRangeFromPoint) {
+        const range = document.caretRangeFromPoint(clientX, clientY);
+        if (range && editor.contains(range.startContainer)) {
+          sel.removeAllRanges();
+          sel.addRange(range);
+        } else {
+          const rangeEnd = document.createRange();
+          rangeEnd.selectNodeContents(editor);
+          rangeEnd.collapse(false);
+          sel.removeAllRanges();
+          sel.addRange(rangeEnd);
+        }
+      } else {
+        const range = document.createRange();
+        range.selectNodeContents(editor);
+        range.collapse(false);
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
     }
 
     let isCommitted = false;
@@ -214,50 +314,16 @@ export class TextEngine {
       block.dataset.currentText = val;
       block.innerHTML = '';
 
-      const lineId = block.id;
-
-      if (val !== originalText) {
-        const editData = {
-          lineId,
-          pageNum,
-          left: line.left - 2,
-          top: line.top - 1,
-          width: line.width + 6,
-          height: line.height + 2,
-          pdfX: line.pdfX,
-          pdfY: line.pdfY,
-          maskBg: sampledBg,
-          color: sampledText,
-          fontSizePx: line.fontSizePx,
-          pdfFontSize: line.pdfFontSize,
-          fontFamily: line.fontFamily,
-          fontWeight: line.fontWeight,
-          fontStyle: line.fontStyle,
-          text: val,
-          originalText
-        };
-
-        // Render visual mask
-        maskManager.renderMask(editData);
-
-        // Record undoable action into store
-        this.store.pushAction({
-          description: `Edit text on page ${pageNum}`,
-          undo: () => {
-            block.dataset.currentText = originalText;
-            maskManager.removeMask(lineId);
-            this.eventBus.emit('doc:modified');
-          },
-          redo: () => {
-            block.dataset.currentText = val;
-            maskManager.renderMask(editData);
-            this.eventBus.emit('doc:modified');
-          }
-        });
-
-        this.eventBus.emit('edit:committed', editData);
-        this.eventBus.emit('doc:modified');
-      }
+      this.commitTextChange(
+        block,
+        val,
+        originalText,
+        line,
+        sampledBg,
+        sampledText,
+        pageNum,
+        maskManager
+      );
     };
 
     editor.addEventListener('blur', commit);
@@ -270,5 +336,194 @@ export class TextEngine {
         commit();
       }
     });
+  }
+
+  /**
+   * Commit a text change (programmatically or on blur), applying paragraph reflow and store recording.
+   */
+  commitTextChange(
+    block,
+    newText,
+    originalText = null,
+    _lineData = null,
+    sampledBg = null,
+    sampledText = null,
+    pageNum = null,
+    maskManager = null
+  ) {
+    const pNum = pageNum || parseInt(block.dataset.pageNum, 10);
+    const origText = originalText || block.dataset.originalText || block.dataset.currentText;
+    const bg = sampledBg || block.dataset.sampledBg || '#ffffff';
+    const color = sampledText || block.dataset.sampledText || '#000000';
+    const primaryFamily = block.dataset.primaryFamily || 'Arimo';
+    const fontFamily = block.dataset.fontFamily || 'sans-serif';
+    const fontWeight = block.dataset.fontWeight || '400';
+    const fontStyle = block.dataset.fontStyle || 'normal';
+    const fontSizePx = parseFloat(block.dataset.fontSizePx) || 16;
+    const letterSpacingPx = parseFloat(block.dataset.letterSpacingPx) || 0;
+    const pdfFontSize = parseFloat(block.dataset.pdfFontSize) || 12;
+    const pdfX = parseFloat(block.dataset.pdfX) || 0;
+    const pdfY = parseFloat(block.dataset.pdfY) || 0;
+    const ttfFile = block.dataset.ttfFile || 'assets/fonts/Arimo-Variable.ttf';
+    const lineId = block.id || block.dataset.lineId;
+
+    block.dataset.currentText = newText;
+
+    if (!maskManager) {
+      const overlay = block.closest('.page-edit-overlay');
+      maskManager = new MaskManager(overlay, this.store);
+    }
+
+    if (newText !== origText) {
+      // Re-measure width with new text
+      const newWidth = MetricMatcher.measureWidth(
+        newText,
+        primaryFamily,
+        fontSizePx,
+        fontWeight,
+        fontStyle
+      );
+      const origWidth = parseFloat(block.style.width) || newWidth;
+      const widthDelta = newWidth - origWidth;
+
+      // Check for paragraph reflow if lengthened significantly
+      const pageParas = this.paragraphs.get(pNum) || [];
+      const para = pageParas.find((p) =>
+        p.lines.some((l) => `line_${pNum}_${Math.round(l.pdfX)}_${Math.round(l.pdfY)}` === lineId)
+      );
+
+      if (para && widthDelta > 40) {
+        this.reflowParagraph(para, lineId, newText, pNum);
+      }
+
+      const editData = {
+        lineId,
+        pageNum: pNum,
+        left: parseFloat(block.style.left) || 0,
+        top: parseFloat(block.style.top) || 0,
+        width: Math.max(origWidth + Math.max(0, widthDelta), 24),
+        height: parseFloat(block.style.height) || fontSizePx * 1.25,
+        pdfX,
+        pdfY,
+        pdfWidth: origWidth,
+        pdfHeight: fontSizePx * 1.25,
+        pdfFontSize,
+        maskBg: bg,
+        bg,
+        color,
+        fontSizePx,
+        letterSpacingPx,
+        primaryFamily,
+        fontFamily,
+        fontWeight,
+        fontStyle,
+        isBold: fontWeight === '700' || fontWeight === 'bold',
+        isItalic: fontStyle === 'italic',
+        ttfFile,
+        text: newText,
+        originalText: origText
+      };
+
+      // Render visual mask
+      maskManager.renderMask(editData);
+
+      // Record edit into active document model for export
+      const activeDoc = this.store
+        .getState()
+        .documents.find((d) => d.id === this.store.getState().activeDocId);
+      if (activeDoc) {
+        if (!activeDoc.edits) activeDoc.edits = {};
+        if (!activeDoc.edits[pNum]) activeDoc.edits[pNum] = [];
+        // Replace previous edit on same line if any
+        activeDoc.edits[pNum] = activeDoc.edits[pNum].filter((e) => e.lineId !== lineId);
+        activeDoc.edits[pNum].push(editData);
+      }
+
+      // Record undoable action into store
+      this.store.pushAction({
+        description: `Edit text on page ${pNum}`,
+        undo: () => {
+          block.dataset.currentText = origText;
+          maskManager.removeMask(lineId);
+          if (activeDoc && activeDoc.edits && activeDoc.edits[pNum]) {
+            activeDoc.edits[pNum] = activeDoc.edits[pNum].filter((e) => e.lineId !== lineId);
+          }
+          this.eventBus.emit('doc:modified');
+        },
+        redo: () => {
+          block.dataset.currentText = newText;
+          maskManager.renderMask(editData);
+          if (activeDoc) {
+            if (!activeDoc.edits) activeDoc.edits = {};
+            if (!activeDoc.edits[pNum]) activeDoc.edits[pNum] = [];
+            activeDoc.edits[pNum].push(editData);
+          }
+          this.eventBus.emit('doc:modified');
+        }
+      });
+
+      this.eventBus.emit('edit:committed', editData);
+      this.eventBus.emit('doc:modified');
+    }
+  }
+
+  /**
+   * Reflow paragraph lines when text overflows original column width.
+   */
+  reflowParagraph(para, editedLineId, newText, pageNum) {
+    const lineIndex = para.lines.findIndex(
+      (l) => `line_${pageNum}_${Math.round(l.pdfX)}_${Math.round(l.pdfY)}` === editedLineId
+    );
+    if (lineIndex === -1) return;
+
+    // Check if total lines in paragraph exceed column boundary
+    const columnWidth = para.maxWidth;
+    const words = newText.split(/\s+/);
+    const primaryFamily = para.lines[lineIndex].fontMeta.primaryFamily;
+    const fontSize = para.lines[lineIndex].fontSizePx;
+
+    const wrappedLines = [];
+    let curLine = '';
+    words.forEach((w) => {
+      const testLine = curLine ? `${curLine} ${w}` : w;
+      const testWidth = MetricMatcher.measureWidth(testLine, primaryFamily, fontSize);
+      if (testWidth > columnWidth && curLine) {
+        wrappedLines.push(curLine);
+        curLine = w;
+      } else {
+        curLine = testLine;
+      }
+    });
+    if (curLine) wrappedLines.push(curLine);
+
+    if (wrappedLines.length > 1) {
+      // Lines wrapped: shift subsequent lines down by lineGap * addedLines
+      const addedLines = wrappedLines.length - 1;
+      const lineGap = para.lines[lineIndex].height;
+      const shiftPx = addedLines * lineGap;
+
+      for (let i = lineIndex + 1; i < para.lines.length; i++) {
+        const subsequentLine = para.lines[i];
+        const subId = `line_${pageNum}_${Math.round(subsequentLine.pdfX)}_${Math.round(subsequentLine.pdfY)}`;
+        const subBlock = document.getElementById(subId);
+        if (subBlock) {
+          const currentTop = parseFloat(subBlock.style.top) || subsequentLine.top;
+          subBlock.style.top = `${currentTop + shiftPx}px`;
+        }
+      }
+
+      // Check overflow boundary against page height
+      const pageWrap = document.getElementById(`pdf-page-${pageNum}`);
+      if (pageWrap) {
+        const pageHeight = parseFloat(pageWrap.style.minHeight) || 842;
+        const lastLine = para.lines[para.lines.length - 1];
+        if (lastLine.top + shiftPx > pageHeight - 40) {
+          const badge = document.createElement('div');
+          badge.className = 'text-overflow-badge';
+          badge.textContent = 'Text overflow detected';
+          pageWrap.appendChild(badge);
+        }
+      }
+    }
   }
 }

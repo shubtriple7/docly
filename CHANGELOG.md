@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-24 - Phase 1 Pixel-Accurate PDF Text Editing
+### Added
+- Bundled offline metric-compatible open fonts in `/assets/fonts` (Tinos, Arimo, Carlito, Caladea, Cousine) with `@font-face` rules. Zero external Google Fonts dependencies in editing or export paths.
+- PostScript font resolver (`FontResolver`): strips 6-letter subset prefixes (`ABCDEF+`), extracts real PostScript names from `page.commonObjs` and `textContent.styles`, maps to metric fonts with exact Serif/Sans/Mono fallback class (never defaults blindly to UI font).
+- Metric matching engine (`MetricMatcher`): off-screen canvas text measurement, micro-scaling (<1%), dynamic letter-spacing, and sub-pixel baseline alignment (`ascent * fontSizePx`).
+- High-contrast dominant pixel cluster color sampler (`ColorSampler`): accurately detects background and text colors in both dark-mode and light-mode documents (eliminating white boxes).
+- Shared WYSIWYG rendering pipeline (`renderEditedRun`): unified function used by both on-screen DOM/canvas preview and pdf-lib exporter with `@pdf-lib/fontkit` TTF embedding.
+- Paragraph reflow engine: detects paragraph blocks by consistent left margins and line-heights, rewraps lines upon expansion, pushes subsequent lines downward, and flags overflow.
+- Full-featured global Find & Replace (`FindReplaceController`): case-sensitive, whole-word, and regex options with match navigation and font-preserving Replace and Replace All.
+- Phase 1 automated acceptance test suite (`tests/phase1-tests.js`): 7/7 passing tests covering dark-mode sampling, 5 line types zero-change parity, 50%/100%/200% zoom alignment, serif headline editing, paragraph reflow, global find-and-replace, and pdf-lib export roundtrip.
+
 ## [0.2.0] - 2026-11-24 - Phase 0 Architecture Cleanup
 ### Added
 - Split monolithic engine into modular ES modules:

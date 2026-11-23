@@ -195,6 +195,7 @@ export class TextEngine {
           id: `para_${pageNum}_0`,
           left: line.left,
           maxWidth: line.width,
+          pdfFontSize: line.pdfFontSize,
           lines: [line]
         };
         return;
@@ -202,10 +203,11 @@ export class TextEngine {
 
       const prevLine = curPara.lines[curPara.lines.length - 1];
       const sameLeft = Math.abs(line.left - curPara.left) <= 6;
-      const lineGap = line.baselineY - prevLine.baselineY;
-      const consistentGap = lineGap > 0 && lineGap <= prevLine.height * 2.0;
+      const sameFontSize = Math.abs(line.pdfFontSize - curPara.pdfFontSize) <= 1.0;
+      const lineGapPt = Math.abs(line.pdfY - prevLine.pdfY);
+      const consistentGap = lineGapPt > 0 && lineGapPt <= line.pdfFontSize * 1.55;
 
-      if (sameLeft && consistentGap) {
+      if (sameLeft && sameFontSize && consistentGap) {
         curPara.lines.push(line);
         curPara.maxWidth = Math.max(curPara.maxWidth, line.width);
       } else {
@@ -214,11 +216,30 @@ export class TextEngine {
           id: `para_${pageNum}_${paras.length}`,
           left: line.left,
           maxWidth: line.width,
+          pdfFontSize: line.pdfFontSize,
           lines: [line]
         };
       }
     });
     if (curPara) paras.push(curPara);
+
+    // Calculate baseline-to-baseline pitch in PDF points for each paragraph
+    paras.forEach((para) => {
+      let totalPitchPt = 0;
+      let pitchCount = 0;
+      for (let i = 0; i < para.lines.length - 1; i++) {
+        const lineA = para.lines[i];
+        const lineB = para.lines[i + 1];
+        const pPt = Math.abs(lineA.pdfY - lineB.pdfY);
+        if (pPt > 0) {
+          totalPitchPt += pPt;
+          pitchCount++;
+        }
+      }
+      para.linePitchPt =
+        pitchCount > 0 ? totalPitchPt / pitchCount : para.lines[0].pdfFontSize * 1.35;
+    });
+
     return paras;
   }
 
@@ -497,18 +518,26 @@ export class TextEngine {
     if (curLine) wrappedLines.push(curLine);
 
     if (wrappedLines.length > 1) {
-      // Lines wrapped: shift subsequent lines down by lineGap * addedLines
+      // Lines wrapped: shift subsequent lines down using preserved baseline pitch
       const addedLines = wrappedLines.length - 1;
-      const lineGap = para.lines[lineIndex].height;
-      const shiftPx = addedLines * lineGap;
+      const lineData = para.lines[lineIndex];
+      const viewportScale = lineData.fontSizePx / lineData.pdfFontSize;
+      const pitchPx = para.linePitchPt * viewportScale;
+      const shiftPx = addedLines * pitchPx;
 
       for (let i = lineIndex + 1; i < para.lines.length; i++) {
         const subsequentLine = para.lines[i];
-        const subId = `line_${pageNum}_${Math.round(subsequentLine.pdfX)}_${Math.round(subsequentLine.pdfY)}`;
-        const subBlock = document.getElementById(subId);
+        subsequentLine.pdfY -= addedLines * para.linePitchPt;
+        const subId = `line_${pageNum}_${Math.round(subsequentLine.pdfX)}_${Math.round(subsequentLine.pdfY + addedLines * para.linePitchPt)}`;
+        const subBlock =
+          document.getElementById(subId) ||
+          document.getElementById(
+            `line_${pageNum}_${Math.round(subsequentLine.pdfX)}_${Math.round(subsequentLine.pdfY)}`
+          );
         if (subBlock) {
           const currentTop = parseFloat(subBlock.style.top) || subsequentLine.top;
           subBlock.style.top = `${currentTop + shiftPx}px`;
+          subBlock.dataset.pdfY = String(subsequentLine.pdfY);
         }
       }
 

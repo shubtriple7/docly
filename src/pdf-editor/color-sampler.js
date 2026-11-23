@@ -1,6 +1,7 @@
 /**
  * Docly Color Sampler
  * Samples background masks and finds the true dominant glyph color (avoiding antialiased edges).
+ * Handles High-DPI canvas backing stores where canvas.width > CSS width.
  */
 
 export const ColorSampler = {
@@ -10,16 +11,26 @@ export const ColorSampler = {
   sampleBackground(canvas, x, y, width, height) {
     try {
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      const cssW = parseFloat(canvas.style.width) || canvas.clientWidth || canvas.width;
+      const cssH = parseFloat(canvas.style.height) || canvas.clientHeight || canvas.height;
+      const scaleX = canvas.width / cssW;
+      const scaleY = canvas.height / cssH;
+
+      const sx = x * scaleX;
+      const sy = y * scaleY;
+      const sw = width * scaleX;
+      const sh = height * scaleY;
+
       const cw = canvas.width;
       const ch = canvas.height;
 
       const samplePoints = [
-        { x: Math.max(0, x - 4), y: Math.max(0, y - 2) },
-        { x: Math.min(cw - 1, x + width + 4), y: Math.max(0, y - 2) },
-        { x: Math.max(0, x - 4), y: Math.min(ch - 1, y + height + 2) },
-        { x: Math.min(cw - 1, x + width + 4), y: Math.min(ch - 1, y + height + 2) },
-        { x: Math.min(cw - 1, Math.max(0, x + width / 2)), y: Math.max(0, y - 4) },
-        { x: Math.min(cw - 1, Math.max(0, x + width / 2)), y: Math.min(ch - 1, y + height + 4) }
+        { x: Math.max(0, sx - 4 * scaleX), y: Math.max(0, sy - 2 * scaleY) },
+        { x: Math.min(cw - 1, sx + sw + 4 * scaleX), y: Math.max(0, sy - 2 * scaleY) },
+        { x: Math.max(0, sx - 4 * scaleX), y: Math.min(ch - 1, sy + sh + 2 * scaleY) },
+        { x: Math.min(cw - 1, sx + sw + 4 * scaleX), y: Math.min(ch - 1, sy + sh + 2 * scaleY) },
+        { x: Math.min(cw - 1, Math.max(0, sx + sw / 2)), y: Math.max(0, sy - 4 * scaleY) },
+        { x: Math.min(cw - 1, Math.max(0, sx + sw / 2)), y: Math.min(ch - 1, sy + sh + 4 * scaleY) }
       ];
 
       let rTotal = 0,
@@ -52,11 +63,21 @@ export const ColorSampler = {
   sampleTextColor(canvas, x, y, width, height, bgHex) {
     try {
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      const cssW = parseFloat(canvas.style.width) || canvas.clientWidth || canvas.width;
+      const cssH = parseFloat(canvas.style.height) || canvas.clientHeight || canvas.height;
+      const scaleX = canvas.width / cssW;
+      const scaleY = canvas.height / cssH;
+
+      const sx = x * scaleX;
+      const sy = y * scaleY;
+      const sw = width * scaleX;
+      const sh = height * scaleY;
+
       const imgData = ctx.getImageData(
-        Math.floor(x),
-        Math.floor(y),
-        Math.max(1, Math.floor(width)),
-        Math.max(1, Math.floor(height))
+        Math.floor(sx),
+        Math.floor(sy),
+        Math.max(1, Math.floor(sw)),
+        Math.max(1, Math.floor(sh))
       );
       const data = imgData.data;
 
@@ -69,7 +90,7 @@ export const ColorSampler = {
         bgB = parseInt(bgHex.slice(5, 7), 16) || 255;
       }
 
-      // Collect color clusters for high-contrast pixels (distance > 50 to avoid edge blur)
+      // Collect color clusters for high-contrast pixels (distance > 40 to avoid edge blur)
       const colorBuckets = new Map();
       let maxBucketCount = 0;
       let dominantR = 0,

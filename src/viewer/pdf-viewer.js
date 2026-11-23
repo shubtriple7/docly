@@ -1,7 +1,7 @@
 /**
  * Docly PDF Viewer Engine
- * Fast first-page render (<100ms), lazy-renders multi-page documents via IntersectionObserver,
- * keeps scrolling buttery smooth at 60fps even on 200+ page documents.
+ * Hi-DPI device-pixel rasterization, virtualization window (visible +- 1 page),
+ * dynamic zoom re-rendering, memory capping (<16384px, <64MP), and DPI change tracking.
  */
 
 export class PdfViewer {
@@ -12,12 +12,119 @@ export class PdfViewer {
     this.textEngine = textEngine;
 
     this.pdfDoc = null;
+    this.baseScale = 1.25; // Base PDF 72 DPI -> CSS A4 desktop scale
     this.renderedPages = new Set();
     this.renderingPages = new Set();
+    this.renderTasks = new Map();
     this.pageWrappers = new Map();
+    this.pageViewports = new Map();
+    this.visiblePages = new Set([1]);
     this.observer = null;
     this.container = null;
-    this.scale = 1.25;
+    this.zoomDebounceTimer = null;
+    this.dpiQuery = null;
+    this.dpiHandler = null;
+
+    this.setupEventListeners();
+  }
+
+  get scale() {
+    return this.getEffectiveScale();
+  }
+
+  set scale(val) {
+    // scale is dynamically calculated from baseScale * (zoomLevel / 100)
+    this.baseScale = val / ((this.store.getState().zoomLevel || 100) / 100);
+  }
+
+  getEffectiveScale() {
+    const zoomFactor = (this.store.getState().zoomLevel || 100) / 100;
+    return this.baseScale * zoomFactor;
+  }
+
+  getDevicePixelRatio() {
+    if (typeof window !== 'undefined' && window.__emulatedDPR) {
+      return window.__emulatedDPR;
+    }
+    const quality = (this.store && this.store.getState().renderQuality) || 'high';
+    if (quality === 'standard') return 1.0;
+    const sysDpr = (typeof window !== 'undefined' ? window.devicePixelRatio : 1) || 1;
+    if (quality === 'maximum') return Math.max(2.0, sysDpr);
+    return sysDpr;
+  }
+
+  setupEventListeners() {
+    this.eventBus.on('zoom:changed', ({ zoomLevel }) => {
+      this.onZoomChanged(zoomLevel);
+    });
+
+    this.eventBus.on('render-quality:changed', () => {
+      this.onDpiChanged();
+    });
+
+    this.setupDpiListener();
+  }
+
+  setupDpiListener() {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+
+    if (this.dpiQuery && this.dpiHandler) {
+      this.dpiQuery.removeEventListener('change', this.dpiHandler);
+    }
+
+    const currentDpr = window.devicePixelRatio || 1;
+    this.dpiQuery = window.matchMedia(`(resolution: ${currentDpr}dppx)`);
+    this.dpiHandler = () => {
+      console.log('Display DPI change detected: new devicePixelRatio =', window.devicePixelRatio);
+      this.setupDpiListener(); // Re-register with the new resolution query
+      this.onDpiChanged();
+    };
+    this.dpiQuery.addEventListener('change', this.dpiHandler);
+  }
+
+  async onDpiChanged() {
+    // Clear and re-render visible pages at the new display resolution
+    this.renderedPages.clear();
+    this.renderTasks.forEach((task) => {
+      try {
+        task.cancel();
+      } catch {}
+    });
+    this.renderTasks.clear();
+    this.renderingPages.clear();
+    await this.renderVisiblePagesWindow(true);
+    this.eventBus.emit('pdf:rendered');
+  }
+
+  onZoomChanged() {
+    // 1. Instantly update geometry of all page wrappers to prevent layout jumping
+    const cssScale = this.getEffectiveScale();
+    this.pageWrappers.forEach((pageWrap, pNum) => {
+      const origVp = this.pageViewports.get(pNum);
+      if (origVp) {
+        const newW = Math.round(origVp.width * (cssScale / origVp.scale));
+        const newH = Math.round(origVp.height * (cssScale / origVp.scale));
+        pageWrap.style.width = `${newW}px`;
+        pageWrap.style.minHeight = `${newH}px`;
+      }
+    });
+
+    // 2. Debounce sharp re-rendering by 100ms
+    if (this.zoomDebounceTimer) clearTimeout(this.zoomDebounceTimer);
+    return new Promise((resolve) => {
+      this.zoomDebounceTimer = setTimeout(async () => {
+        this.renderTasks.forEach((task) => {
+          try {
+            task.cancel();
+          } catch {}
+        });
+        this.renderTasks.clear();
+        this.renderingPages.clear();
+        await this.renderVisiblePagesWindow(true);
+        this.eventBus.emit('pdf:rendered');
+        resolve();
+      }, 100);
+    });
   }
 
   init(containerElement) {
@@ -30,24 +137,117 @@ export class PdfViewer {
       this.observer.disconnect();
     }
 
+    const stage = document.getElementById('editor-stage');
     this.observer = new IntersectionObserver(
       (entries) => {
         entries.forEach((entry) => {
+          const pageNum = parseInt(entry.target.dataset.pageNum, 10);
+          if (!pageNum) return;
+
           if (entry.isIntersecting) {
-            const pageNum = parseInt(entry.target.dataset.pageNum, 10);
-            if (pageNum) {
-              this.renderPageOnDemand(pageNum);
-              this.thumbnailDrawer.setActivePage(pageNum);
-            }
+            this.visiblePages.add(pageNum);
+            this.thumbnailDrawer.setActivePage(pageNum);
+          } else {
+            this.visiblePages.delete(pageNum);
           }
         });
+
+        // Virtualize: Render visible +- 1 page window, release pages outside
+        this.virtualizePages();
       },
       {
-        root: null,
-        rootMargin: '300px 0px 300px 0px', // Preload pages 300px before they scroll into view
+        root: stage || null,
+        rootMargin: '200px 0px 200px 0px', // Preload buffer
         threshold: 0.01
       }
     );
+  }
+
+  /**
+   * Keep only visible +- 1 pages rendered; release canvas for pages outside window.
+   */
+  virtualizePages() {
+    if (this.visiblePages.size === 0) return;
+
+    const visibleArr = Array.from(this.visiblePages);
+    const minVis = Math.min(...visibleArr);
+    const maxVis = Math.max(...visibleArr);
+
+    const activeMin = Math.max(1, minVis - 1);
+    const activeMax = Math.min(this.pdfDoc ? this.pdfDoc.numPages : 1, maxVis + 1);
+
+    // 1. Render pages in active window
+    for (let p = activeMin; p <= activeMax; p++) {
+      if (!this.renderedPages.has(p) && !this.renderingPages.has(p)) {
+        this.renderPageOnDemand(p);
+      }
+    }
+
+    // 2. Release pages outside active window
+    this.renderedPages.forEach((p) => {
+      if (p < activeMin || p > activeMax) {
+        this.releasePageCanvas(p);
+      }
+    });
+
+    this.renderingPages.forEach((p) => {
+      if (p < activeMin || p > activeMax) {
+        this.releasePageCanvas(p);
+      }
+    });
+  }
+
+  releasePageCanvas(pageNum) {
+    if (this.renderTasks.has(pageNum)) {
+      try {
+        this.renderTasks.get(pageNum).cancel();
+      } catch {}
+      this.renderTasks.delete(pageNum);
+    }
+    this.renderingPages.delete(pageNum);
+    this.renderedPages.delete(pageNum);
+
+    const pageWrap = this.pageWrappers.get(pageNum);
+    if (!pageWrap) return;
+
+    const canvas = pageWrap.querySelector('canvas');
+    if (canvas) {
+      // Releasing backing store immediately drops GPU/VRAM memory in Chromium
+      canvas.width = 0;
+      canvas.height = 0;
+      canvas.remove();
+    }
+
+    const overlay = pageWrap.querySelector('.page-edit-overlay');
+    if (overlay) {
+      overlay.remove();
+    }
+
+    // Restore lightweight skeleton placeholder
+    const vp = this.pageViewports.get(pageNum);
+    const h = vp ? Math.round(vp.height) : 1052;
+    pageWrap.innerHTML = `
+      <div class="pdf-page-skeleton" style="width: 100%; height: ${h}px; display: flex; align-items: center; justify-content: center; color: #888; font-size: 12px;">
+        Page ${pageNum}
+      </div>
+    `;
+  }
+
+  async renderVisiblePagesWindow(forceReRender = false) {
+    if (!this.pdfDoc) return;
+    const visibleArr = this.visiblePages.size > 0 ? Array.from(this.visiblePages) : [1];
+    const minVis = Math.min(...visibleArr);
+    const maxVis = Math.max(...visibleArr);
+
+    const activeMin = Math.max(1, minVis - 1);
+    const activeMax = Math.min(this.pdfDoc.numPages, maxVis + 1);
+
+    for (let p = activeMin; p <= activeMax; p++) {
+      if (forceReRender) {
+        this.renderedPages.delete(p);
+      }
+      await this.renderPageOnDemand(p);
+    }
   }
 
   async loadDocument(dataOrBytes) {
@@ -58,6 +258,9 @@ export class PdfViewer {
     this.renderedPages.clear();
     this.renderingPages.clear();
     this.pageWrappers.clear();
+    this.pageViewports.clear();
+    this.visiblePages.clear();
+    this.visiblePages.add(1);
 
     if (this.container) {
       this.container.innerHTML = '';
@@ -74,41 +277,40 @@ export class PdfViewer {
     const numPages = this.pdfDoc.numPages;
     this.thumbnailDrawer.setTotalPages(numPages);
 
-    // 1. Create page placeholder slots for all pages immediately (instant layout geometry)
+    const cssScale = this.getEffectiveScale();
     const page1 = await this.pdfDoc.getPage(1);
-    const vp1 = page1.getViewport({ scale: this.scale });
+    const vp1 = page1.getViewport({ scale: cssScale });
+    const cssW = Math.round(vp1.width);
+    const cssH = Math.round(vp1.height);
 
     for (let p = 1; p <= numPages; p++) {
       const pageWrap = document.createElement('div');
       pageWrap.className = 'a4-page-sheet pdf-page-sheet';
       pageWrap.id = `pdf-page-${p}`;
       pageWrap.dataset.pageNum = String(p);
-      pageWrap.style.width = `${vp1.width}px`;
-      pageWrap.style.minHeight = `${vp1.height}px`;
+      pageWrap.style.width = `${cssW}px`;
+      pageWrap.style.minHeight = `${cssH}px`;
       pageWrap.style.padding = '0';
       pageWrap.style.position = 'relative';
 
-      // Skeleton placeholder while waiting to scroll into view
       pageWrap.innerHTML = `
-        <div class="pdf-page-skeleton" style="width: 100%; height: ${vp1.height}px; display: flex; align-items: center; justify-content: center; color: #888; font-size: 12px;">
+        <div class="pdf-page-skeleton" style="width: 100%; height: ${cssH}px; display: flex; align-items: center; justify-content: center; color: #888; font-size: 12px;">
           Page ${p}
         </div>
       `;
 
       this.container.appendChild(pageWrap);
       this.pageWrappers.set(p, pageWrap);
+      this.pageViewports.set(p, vp1);
+
       if (this.observer) {
         this.observer.observe(pageWrap);
       }
     }
 
-    // 2. Fast-render Page 1 immediately for instant time-to-first-screen
+    // Fast-render Page 1 immediately
     await this.renderPageOnDemand(1, page1);
-
-    // 3. Render page 1 thumbnail immediately
     this.thumbnailDrawer.renderThumbnail(page1, 1);
-
-    // 4. Progressively queue thumbnails for other pages in background idle periods
     this.queueBackgroundThumbnails();
 
     return this.pdfDoc;
@@ -122,36 +324,118 @@ export class PdfViewer {
 
     try {
       const page = existingPage || (await this.pdfDoc.getPage(pageNum));
-      const viewport = page.getViewport({ scale: this.scale });
+      const cssScale = this.getEffectiveScale();
+      const viewport = page.getViewport({ scale: cssScale });
+      this.pageViewports.set(pageNum, viewport);
+
       const pageWrap = this.pageWrappers.get(pageNum);
       if (!pageWrap) return;
 
-      // Clear skeleton
-      pageWrap.innerHTML = '';
-      pageWrap.style.width = `${viewport.width}px`;
-      pageWrap.style.minHeight = `${viewport.height}px`;
+      const cssWidth = Math.round(viewport.width);
+      const cssHeight = Math.round(viewport.height);
 
-      // Render Canvas
-      const canvas = document.createElement('canvas');
-      canvas.width = viewport.width;
-      canvas.height = viewport.height;
-      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      pageWrap.style.width = `${cssWidth}px`;
+      pageWrap.style.minHeight = `${cssHeight}px`;
 
-      await page.render({ canvasContext: ctx, viewport }).promise;
-      pageWrap.appendChild(canvas);
+      // 1. Calculate Device Pixel Scaling (Hi-DPI)
+      let dpr = this.getDevicePixelRatio();
 
-      // Render Edit & Interactive Overlay
-      const overlay = document.createElement('div');
-      overlay.className = 'page-edit-overlay';
-      pageWrap.appendChild(overlay);
+      // Memory Guard: max 16384px dimension, max 64MP area
+      let targetBufferW = Math.round(cssWidth * dpr);
+      let targetBufferH = Math.round(cssHeight * dpr);
+      const maxDim = 16384;
+      const maxArea = 64 * 1024 * 1024;
 
-      // Extract text content and build in-place text overlay
+      if (
+        targetBufferW > maxDim ||
+        targetBufferH > maxDim ||
+        targetBufferW * targetBufferH > maxArea
+      ) {
+        const scaleClamp = Math.min(
+          maxDim / Math.max(targetBufferW, targetBufferH),
+          Math.sqrt(maxArea / (targetBufferW * targetBufferH))
+        );
+        dpr = dpr * scaleClamp;
+        targetBufferW = Math.round(cssWidth * dpr);
+        targetBufferH = Math.round(cssHeight * dpr);
+        console.warn(
+          `[PdfViewer] Canvas buffer exceeded safety limit; scaled DPR to ${dpr.toFixed(2)} for page ${pageNum}`
+        );
+      }
+
+      // Create new canvas (render offscreen first to prevent visual flashing during re-render)
+      const newCanvas = document.createElement('canvas');
+      newCanvas.width = targetBufferW;
+      newCanvas.height = targetBufferH;
+      newCanvas.style.width = `${cssWidth}px`;
+      newCanvas.style.height = `${cssHeight}px`;
+      newCanvas.style.display = 'block';
+
+      const ctx = newCanvas.getContext('2d', { willReadFrequently: true });
+      const transform = dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null;
+
+      if (this.renderTasks.has(pageNum)) {
+        try {
+          this.renderTasks.get(pageNum).cancel();
+        } catch {}
+        this.renderTasks.delete(pageNum);
+      }
+
+      const renderTask = page.render({
+        canvasContext: ctx,
+        viewport,
+        transform
+      });
+      this.renderTasks.set(pageNum, renderTask);
+
+      try {
+        await renderTask.promise;
+      } catch (renderErr) {
+        if (
+          renderErr &&
+          (renderErr.name === 'RenderingCancelledException' ||
+            renderErr.message?.includes('cancel'))
+        ) {
+          // Render was cancelled by a newer scale or page change
+          return;
+        }
+        throw renderErr;
+      } finally {
+        this.renderTasks.delete(pageNum);
+      }
+
+      // Swap out old canvas without flicker
+      const oldCanvas = pageWrap.querySelector('canvas');
+      if (oldCanvas) {
+        oldCanvas.width = 0;
+        oldCanvas.height = 0;
+        oldCanvas.remove();
+      }
+
+      // Clear any skeleton placeholder
+      const skeleton = pageWrap.querySelector('.pdf-page-skeleton');
+      if (skeleton) skeleton.remove();
+
+      pageWrap.prepend(newCanvas);
+
+      // Rebuild interactive text overlay matching new viewport
+      let overlay = pageWrap.querySelector('.page-edit-overlay');
+      if (overlay) {
+        overlay.innerHTML = '';
+      } else {
+        overlay = document.createElement('div');
+        overlay.className = 'page-edit-overlay';
+        pageWrap.appendChild(overlay);
+      }
+      overlay.style.width = `${cssWidth}px`;
+      overlay.style.height = `${cssHeight}px`;
+
       const textContent = await page.getTextContent();
       if (this.textEngine) {
         this.textEngine.buildTextOverlay(
           pageWrap,
           overlay,
-          canvas,
+          newCanvas,
           textContent,
           pageNum,
           viewport,
@@ -161,6 +445,9 @@ export class PdfViewer {
 
       this.renderedPages.add(pageNum);
     } catch (err) {
+      if (err && (err.name === 'RenderingCancelledException' || err.message?.includes('cancel'))) {
+        return;
+      }
       console.error(`Error rendering PDF page ${pageNum}:`, err);
     } finally {
       this.renderingPages.delete(pageNum);
@@ -199,7 +486,10 @@ export class PdfViewer {
   scrollToPage(pageNum) {
     const el = this.pageWrappers.get(pageNum);
     if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      el.scrollIntoView({ behavior: 'auto', block: 'start' });
+      this.visiblePages.clear();
+      this.visiblePages.add(pageNum);
+      this.virtualizePages();
       this.renderPageOnDemand(pageNum);
     }
   }
@@ -208,9 +498,19 @@ export class PdfViewer {
     if (this.observer) {
       this.observer.disconnect();
     }
+    if (this.dpiQuery && this.dpiHandler) {
+      this.dpiQuery.removeEventListener('change', this.dpiHandler);
+    }
+    this.renderTasks.forEach((task) => {
+      try {
+        task.cancel();
+      } catch {}
+    });
+    this.renderTasks.clear();
     this.renderedPages.clear();
     this.renderingPages.clear();
     this.pageWrappers.clear();
+    this.pageViewports.clear();
     this.pdfDoc = null;
   }
 }

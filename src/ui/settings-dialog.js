@@ -32,6 +32,16 @@ export class SettingsDialog {
     document.getElementById('btn-view-darkmode')?.addEventListener('click', () => {
       this.toggleDarkModeCanvas();
     });
+
+    // Render Quality Dropdown
+    const qualitySelect = document.getElementById('pref-render-quality');
+    if (qualitySelect) {
+      qualitySelect.addEventListener('change', (e) => {
+        const quality = e.target.value;
+        this.store.setState({ renderQuality: quality });
+        this.eventBus.emit('render-quality:changed', quality);
+      });
+    }
   }
 
   open() {

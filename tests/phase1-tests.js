@@ -158,12 +158,12 @@ app.whenReady().then(async () => {
       // -----------------------------------------------------------------
       const zoomAlignment = await win.webContents.executeJavaScript(`
         (async () => {
-          const levels = [50, 100, 200];
+          const levels = [50, 100, 200, 300];
           const results = [];
 
           for (const z of levels) {
-            window.docly.zoom.setZoom(z);
-            await new Promise(r => setTimeout(r, 150));
+            await window.docly.zoom.setZoom(z);
+            await new Promise(r => setTimeout(r, 200));
 
             const block = document.querySelector('.text-edit-block');
             const overlay = document.querySelector('.page-edit-overlay');
@@ -197,7 +197,7 @@ app.whenReady().then(async () => {
 
       const zoomPassed = zoomAlignment.every((z) => z.aligned);
       report(
-        '3. Zoom Alignment Within 1px (50%, 100%, 200%)',
+        '3. Zoom Alignment Within 1px (50%, 100%, 200%, 300%)',
         zoomPassed,
         zoomAlignment.map((z) => `${z.zoom}%: ${z.aligned ? 'OK' : 'FAIL'}`).join(', ')
       );

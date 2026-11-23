@@ -70,6 +70,7 @@ export class DoclyApp {
     this.ribbon.init();
     this.hub.init();
     this.settings.init();
+    this.zoom.init();
 
     // 2. Initialize Viewer Containers
     const pdfMount = document.getElementById('pdf-pages-mount');

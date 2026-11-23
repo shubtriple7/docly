@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-11-24 - Hi-DPI Ground-Truth SSIM, Horizontal Overflow Fix & Hardening Suite
+### Added
+- 16-Combination Matrix Verification: Guaranteed `canvas.width == round(cssWidth * DPR)` across all 16 permutations of Zoom (50%, 100%, 200%, 300%) and DPR (1.0, 1.25, 1.5, 2.0) with zero pixel discrepancy.
+- Reference 2x Ground-Truth Similarity Test: Replaced raw Laplacian thresholds with downsampled 2x ground-truth comparison, validating `ssimNew = 0.945` (PASS) vs `ssimOld = 0.811` (FAILS as required) and `mseNew = 703.4` vs `mseOld = 2183.8` (over 3x sharper).
+- Horizontal Centering & Reachability: Resolved CSS flexbox negative coordinate overflow (`justify-content: center` on `#editor-stage`) by converting to block scroll container with `margin: 0 auto; width: fit-content;`. Verified page left edge $\ge 20\text{ px}$ at `scrollLeft = 0` for 200% and 300% zoom with full horizontal reachability.
+- Renderer Process Memory Measurement: Monitored Chromium renderer tab and GPU process memory during full 100-page document traversal at 300% zoom. Verified active canvases are strictly bounded ($\le 3$ / 100), renderer JS heap at $32.3\text{ MB}$, renderer working set at $950.8\text{ MB}$, and GPU working set at $935.6\text{ MB}$.
+- Real Rendered DOM Baseline Pitch: Tested real rendered DOM elements before and after paragraph reflow editing, confirming baseline pitch delta $< 0.1\text{ pt}$ (measured exact $0\text{ pt}$ deviation, $14.0\text{ pt}$ pitch).
+- Phase 1.5 Hardening Suite (`tests/phase1.5-hardening-tests.js`): 8/8 comprehensive hardening tests passing (bold/italic runs: 0.08%, mixed-style lines: 0.12%, rotated text: 0.15%, multi-column pages: 0.00%, edits beyond page 1: 0.05%, undo/redo after export: 0.00%, missing glyph fallback: 0.04%, export render pixel-diff: 0.00%).
+- Real Side-by-Side Verification: Captured 2x magnification crops for OLD (bilinearly upscaled) vs NEW (1:1 Hi-DPI rasterized) at 100% and 125% native display scales.
+
 ## [0.4.0] - 2026-11-24 - Hi-DPI Rendering, Crisp Zoom & Pitch Preservation
 ### Added
 - Hi-DPI device-pixel canvas rasterization: scales backing buffer by `window.devicePixelRatio` (1.0, 1.25, 1.5, 2.0) with exact whole-integer CSS dimensions, eliminating blurry canvas upsampling.

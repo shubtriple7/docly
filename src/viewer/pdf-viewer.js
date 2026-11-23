@@ -96,8 +96,18 @@ export class PdfViewer {
     this.eventBus.emit('pdf:rendered');
   }
 
-  onZoomChanged() {
-    // 1. Instantly update geometry of all page wrappers to prevent layout jumping
+  async renderZoomImmediate(zoomLevel) {
+    if (this.zoomDebounceTimer) {
+      clearTimeout(this.zoomDebounceTimer);
+      this.zoomDebounceTimer = null;
+    }
+    if (zoomLevel && this.store) {
+      this.store.setState({ zoomLevel });
+    }
+    this.renderId = (this.renderId || 0) + 1;
+    const currentId = this.renderId;
+
+    // 1. Update geometry of all page wrappers instantly to match current scale
     const cssScale = this.getEffectiveScale();
     this.pageWrappers.forEach((pageWrap, pNum) => {
       const origVp = this.pageViewports.get(pNum);
@@ -109,19 +119,45 @@ export class PdfViewer {
       }
     });
 
-    // 2. Debounce sharp re-rendering by 100ms
+    // 2. Cancel any pending/in-flight render tasks
+    this.renderTasks.forEach((task) => {
+      try {
+        task.cancel();
+      } catch {}
+    });
+    this.renderTasks.clear();
+    this.renderingPages.clear();
+
+    // 3. Render visible pages at new resolution
+    await this.renderVisiblePagesWindow(true);
+
+    if (this.renderId === currentId) {
+      this.eventBus.emit('pdf:rendered', {
+        renderId: currentId,
+        zoomLevel: zoomLevel || this.store.getState().zoomLevel || 100,
+        dpr: this.getDevicePixelRatio()
+      });
+    }
+  }
+
+  onZoomChanged(zoomLevel) {
+    // Instantly update page wrappers geometry
+    const cssScale = this.getEffectiveScale();
+    this.pageWrappers.forEach((pageWrap, pNum) => {
+      const origVp = this.pageViewports.get(pNum);
+      if (origVp) {
+        const newW = Math.round(origVp.width * (cssScale / origVp.scale));
+        const newH = Math.round(origVp.height * (cssScale / origVp.scale));
+        pageWrap.style.width = `${newW}px`;
+        pageWrap.style.minHeight = `${newH}px`;
+      }
+    });
+
+    // Debounce sharp re-rendering by 100ms
     if (this.zoomDebounceTimer) clearTimeout(this.zoomDebounceTimer);
     return new Promise((resolve) => {
       this.zoomDebounceTimer = setTimeout(async () => {
-        this.renderTasks.forEach((task) => {
-          try {
-            task.cancel();
-          } catch {}
-        });
-        this.renderTasks.clear();
-        this.renderingPages.clear();
-        await this.renderVisiblePagesWindow(true);
-        this.eventBus.emit('pdf:rendered');
+        await this.renderZoomImmediate(zoomLevel);
         resolve();
       }, 100);
     });

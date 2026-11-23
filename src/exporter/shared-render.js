@@ -56,6 +56,10 @@ export function renderEditedRun(run, target) {
     mask.style.webkitFontSmoothing = 'antialiased';
     mask.style.pointerEvents = 'none';
     mask.style.zIndex = '5';
+    if (run.rotationDeg && Math.abs(run.rotationDeg) > 0.5) {
+      mask.style.transform = `rotate(${-run.rotationDeg}deg)`;
+      mask.style.transformOrigin = '0 0';
+    }
     mask.textContent = run.text;
     target.container.appendChild(mask);
     return mask;
@@ -65,6 +69,11 @@ export function renderEditedRun(run, target) {
     // 2. 2D Canvas Mode
     const ctx = target.ctx;
     ctx.save();
+    if (run.rotationRad && Math.abs(run.rotationRad) > 0.01) {
+      ctx.translate(run.left, run.top);
+      ctx.rotate(-run.rotationRad);
+      ctx.translate(-run.left, -run.top);
+    }
     // Background mask
     ctx.fillStyle = run.bg || '#ffffff';
     ctx.fillRect(run.left, run.top, run.width, run.height);
@@ -91,9 +100,11 @@ export function renderEditedRun(run, target) {
     const embeddedFont = target.embeddedFont;
     const PDFLib = target.PDFLib || (typeof window !== 'undefined' ? window.PDFLib : null);
     const rgb = PDFLib ? PDFLib.rgb : (r, g, b) => ({ type: 'RGB', red: r, green: g, blue: b });
+    const degrees = PDFLib && typeof PDFLib.degrees === 'function' ? PDFLib.degrees : (deg) => ({ type: 'Degrees', angle: deg });
 
     const bg = hexToRgb01(run.bg);
     const fg = hexToRgb01(run.color);
+    const rotateParam = run.rotationDeg && Math.abs(run.rotationDeg) > 0.5 ? degrees(run.rotationDeg) : undefined;
 
     // Draw background occlusion rectangle mask
     const pdfDescent = (run.pdfFontSize || 12) * 0.25;
@@ -102,7 +113,8 @@ export function renderEditedRun(run, target) {
       y: run.pdfY - pdfDescent,
       width: Math.max(run.pdfWidth, 20),
       height: Math.max(run.pdfHeight, (run.pdfFontSize || 12) * 1.25),
-      color: rgb(bg.r, bg.g, bg.b)
+      color: rgb(bg.r, bg.g, bg.b),
+      rotate: rotateParam
     });
 
     // Draw replacement text at exact baseline
@@ -111,7 +123,8 @@ export function renderEditedRun(run, target) {
       y: run.pdfY,
       size: run.pdfFontSize || 12,
       font: embeddedFont,
-      color: rgb(fg.r, fg.g, fg.b)
+      color: rgb(fg.r, fg.g, fg.b),
+      rotate: rotateParam
     });
   }
 }

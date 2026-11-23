@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Docly — Desktop Editors</title>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-app-view="hub" class="theme-onlyoffice">
+  <div id="app-root">
+
+    <!-- ===================================================================
+         VIEW 1: DOCLY START PAGE (The ONLYOFFICE Desktop Hub / Portal)
+         =================================================================== -->
+    <div id="hub-view" class="view-screen">
+      <!-- Hub Sidebar -->
+      <aside class="hub-sidebar">
+        <!-- Brand -->
+        <div class="hub-brand">
+          <div class="docly-logo-4tile">
+            <span class="tile doc"></span>
+            <span class="tile sheet"></span>
+            <span class="tile pres"></span>
+            <span class="tile pdf"></span>
+          </div>
+          <div class="hub-brand-text">
+            <span class="brand-title">Docly</span>
+            <span class="brand-sub">Desktop Editors</span>
+          </div>
+        </div>
+
+        <!-- Hub Navigation -->
+        <nav class="hub-nav">
+          <button class="hub-nav-item active" data-hub-tab="recent">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            <span>Recent files</span>
+          </button>
+          <button class="hub-nav-item" id="hub-open-file-btn">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            <span>Open local file</span>
+          </button>
+          <button class="hub-nav-item" data-hub-tab="templates">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>
+            <span>Templates</span>
+          </button>
+          <button class="hub-nav-item" id="hub-settings-btn">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span>Settings</span>
+          </button>
+        </nav>
+
+        <div class="hub-sidebar-sep"></div>
+
+        <!-- Create New Quick Links in Sidebar -->
+        <div class="hub-create-section">
+          <span class="hub-create-header">CREATE NEW</span>
+          <button class="hub-create-btn doc" data-create-type="docx">
+            <span class="badge-icon doc">W</span>
+            <span>Document</span>
+          </button>
+          <button class="hub-create-btn sheet" data-create-type="xlsx">
+            <span class="badge-icon sheet">X</span>
+            <span>Spreadsheet</span>
+          </button>
+          <button class="hub-create-btn pres" data-create-type="pptx">
+            <span class="badge-icon pres">P</span>
+            <span>Presentation</span>
+          </button>
+          <button class="hub-create-btn pdf" data-create-type="pdf">
+            <span class="badge-icon pdf">PDF</span>
+            <span>PDF Form / Editor</span>
+          </button>
+        </div>
+
+        <div class="hub-footer">
+          <span class="hub-version">Docly v2.0 Desktop</span>
+        </div>
+      </aside>
+
+      <!-- Hub Main Area -->
+      <main class="hub-main">
+        <!-- Top Create Cards Grid -->
+        <section class="hub-cards-section">
+          <h2 class="hub-section-title">Create new</h2>
+          <div class="hub-cards-grid">
+            <!-- Document Card -->
+            <div class="hub-card doc" data-create-type="docx">
+              <div class="card-icon-wrap doc">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/></svg>
+              </div>
+              <div class="card-info">
+                <h3>Document</h3>
+                <p>Word text document (.docx)</p>
+              </div>
+            </div>
+
+            <!-- Spreadsheet Card -->
+            <div class="hub-card sheet" data-create-type="xlsx">
+              <div class="card-icon-wrap sheet">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+              </div>
+              <div class="card-info">
+                <h3>Spreadsheet</h3>
+                <p>Data sheet with formulas (.xlsx)</p>
+              </div>
+            </div>
+
+            <!-- Presentation Card -->
+            <div class="hub-card pres" data-create-type="pptx">
+              <div class="card-icon-wrap pres">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+              </div>
+              <div class="card-info">
+                <h3>Presentation</h3>
+                <p>Slide deck &amp; visuals (.pptx)</p>
+              </div>
+            </div>
+
+            <!-- PDF Form Card -->
+            <div class="hub-card pdf" data-create-type="pdf">
+              <div class="card-icon-wrap pdf">
+                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 13h2a2 2 0 0 0 0-4H9v6"/><path d="M13 9v6h2"/></svg>
+              </div>
+              <div class="card-info">
+                <h3>PDF Editor</h3>
+                <p>In-place live text edit &amp; annotate</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Recent Files Section -->
+        <section class="hub-recent-section">
+          <div class="hub-recent-header">
+            <h2 class="hub-section-title">Recent files</h2>
+            <div class="hub-search-box">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input type="text" id="hub-filter-input" placeholder="Filter recent files...">
+            </div>
+          </div>
+
+          <!-- Recent files table -->
+          <div class="hub-table-wrapper">
+            <table class="hub-recent-table" id="hub-recent-table">
+              <thead>
+                <tr>
+                  <th style="width: 44%">File Name</th>
+                  <th style="width: 20%">Type</th>
+                  <th style="width: 22%">Last Modified</th>
+                  <th style="width: 14%; text-align: right;">Action</th>
+                </tr>
+              </thead>
+              <tbody id="hub-recent-tbody">
+                <!-- Injected by JS -->
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Drag and drop zone inside hub -->
+          <div class="hub-drop-zone" id="hub-drop-zone">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#888" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <p>Drag and drop any DOCX, XLSX, PPTX, or PDF file here to open</p>
+            <button class="btn-subtle" onclick="document.getElementById('hidden-file-input').click()">Browse computer...</button>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <!-- ===================================================================
+         VIEW 2: THE ONLYOFFICE WORKSPACE (Ribbon + Ruler + Document/Sheets)
+         =================================================================== -->
+    <div id="editor-view" class="view-screen">
+
+      <!-- ── Top Titlebar / Multi-Document Tabs ── -->
+      <header id="editor-titlebar">
+        <!-- Back to Hub button -->
+        <button id="btn-back-to-hub" class="titlebar-home-btn" title="Back to Docly Home">
+          <div class="docly-logo-4tile mini">
+            <span class="tile doc"></span>
+            <span class="tile sheet"></span>
+            <span class="tile pres"></span>
+            <span class="tile pdf"></span>
+          </div>
+        </button>
+
+        <!-- Document Tabs Strip -->
+        <div class="document-tabs" id="document-tabs-bar">
+          <!-- Injected by JS: e.g. active tab with icon, title, close X -->
+        </div>
+
+        <button id="btn-new-tab" class="titlebar-icon-btn" title="New Document">+</button>
+
+        <div class="titlebar-spacer"></div>
+
+        <!-- Quick Access: Save, Undo, Redo -->
+        <div class="quick-access-tools">
+          <button id="qa-save-btn" class="qa-btn" title="Save document (Ctrl+S)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+          </button>
+          <button id="qa-undo-btn" class="qa-btn" title="Undo (Ctrl+Z)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+          </button>
+          <button id="qa-redo-btn" class="qa-btn" title="Redo (Ctrl+Y)">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"/></svg>
+          </button>
+        </div>
+
+        <div class="titlebar-divider"></div>
+
+        <!-- AI Assistant pill button in titlebar -->
+        <button id="titlebar-ai-btn" class="titlebar-ai-pill" title="Docly AI Assistant">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          <span>AI Assistant</span>
+        </button>
+
+        <!-- Settings gear in titlebar -->
+        <button id="titlebar-settings-btn" class="titlebar-icon-btn" title="Preferences">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </header>
+
+      <!-- ── The ONLYOFFICE Ribbon Bar ── -->
+      <nav id="ribbon-bar">
+        <!-- Ribbon Tabs Header -->
+        <div class="ribbon-tabs-header">
+          <button class="ribbon-tab-btn file" id="tab-btn-file">File</button>
+          <button class="ribbon-tab-btn active" data-ribbon="home">Home</button>
+          <button class="ribbon-tab-btn" data-ribbon="insert">Insert</button>
+          <button class="ribbon-tab-btn" data-ribbon="layout">Layout</button>
+          <button class="ribbon-tab-btn" data-ribbon="review">Review</button>
+          <button class="ribbon-tab-btn" data-ribbon="view">View</button>
+          <button class="ribbon-tab-btn" data-ribbon="pdf-tools" id="tab-btn-pdf">PDF Tools</button>
+          <button class="ribbon-tab-btn" data-ribbon="ai-tools">AI &amp; Plugins</button>
+        </div>
+
+        <!-- Ribbon Panes Container -->
+        <div class="ribbon-panes">
+
+          <!-- 1. HOME TAB PANE -->
+          <div class="ribbon-pane active" id="pane-home">
+            <!-- Clipboard Group -->
+            <div class="ribbon-group">
+              <div class="group-row">
+                <button class="ribbon-btn big" id="btn-paste" title="Paste (Ctrl+V)">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg>
+                  <span>Paste</span>
+                </button>
+                <div class="group-col">
+                  <button class="ribbon-btn small" id="btn-cut" title="Cut (Ctrl+X)">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>
+                    <span>Cut</span>
+                  </button>
+                  <button class="ribbon-btn small" id="btn-copy" title="Copy (Ctrl+C)">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                    <span>Copy</span>
+                  </button>
+                </div>
+              </div>
+              <span class="group-label">Clipboard</span>
+            </div>
+
+            <!-- Font Group -->
+            <div class="ribbon-group">
+              <!-- Row 1: Font family & Size -->
+              <div class="group-row">
+                <select id="font-family-select" class="ribbon-select font-family">
+                  <option value="'Inter', sans-serif" selected>Inter</option>
+                  <option value="'Arial', sans-serif">Arial</option>
+                  <option value="'Calibri', sans-serif">Calibri</option>
+                  <option value="'Times New Roman', serif">Times New Roman</option>
+                  <option value="'Georgia', serif">Georgia</option>
+                  <option value="'JetBrains Mono', monospace">JetBrains Mono</option>
+                  <option value="'Segoe UI', sans-serif">Segoe UI</option>
+                </select>
+                <select id="font-size-select" class="ribbon-select font-size">
+                  <option value="9">9</option>
+                  <option value="10">10</option>
+                  <option value="11" selected>11</option>
+                  <option value="12">12</option>
+                  <option value="14">14</option>
+                  <option value="16">16</option>
+                  <option value="18">18</option>
+                  <option value="24">24</option>
+                  <option value="32">32</option>
+                </select>
+                <button class="ribbon-btn icon" id="btn-font-grow" title="Increase Font Size"><span style="font-size:14px;font-weight:700">A+</span></button>
+                <button class="ribbon-btn icon" id="btn-font-shrink" title="Decrease Font Size"><span style="font-size:11px;font-weight:700">A-</span></button>
+                <button class="ribbon-btn icon" id="btn-clear-format" title="Clear Formatting">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16"/><path d="M10 7v10"/><path d="M14 7v10"/><line x1="2" y1="2" x2="22" y2="22"/></svg>
+                </button>
+              </div>
+              <!-- Row 2: B / I / U / S / Color / Highlight -->
+              <div class="group-row">
+                <button class="ribbon-btn icon" id="btn-bold" title="Bold (Ctrl+B)"><strong>B</strong></button>
+                <button class="ribbon-btn icon" id="btn-italic" title="Italic (Ctrl+I)"><em>I</em></button>
+                <button class="ribbon-btn icon" id="btn-underline" title="Underline (Ctrl+U)"><u>U</u></button>
+                <button class="ribbon-btn icon" id="btn-strike" title="Strikethrough"><s>S</s></button>
+                <div class="color-picker-wrap" title="Font Color">
+                  <input type="color" id="font-color-picker" value="#202124">
+                  <span class="color-indicator-line" id="font-color-line" style="background:#202124">A</span>
+                </div>
+                <div class="color-picker-wrap" title="Highlight Color">
+                  <input type="color" id="highlight-color-picker" value="#ffff00">
+                  <span class="color-indicator-line" id="hl-color-line" style="background:#ffff00">HL</span>
+                </div>
+              </div>
+              <span class="group-label">Font</span>
+            </div>
+
+            <!-- Paragraph Group -->
+            <div class="ribbon-group">
+              <div class="group-row">
+                <button class="ribbon-btn icon" id="btn-align-left" title="Align Left">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="17" y1="10" x2="3" y2="10"/><line x1="21" y1="6" x2="3" y2="6"/><line x1="21" y1="14" x2="3" y2="14"/><line x1="17" y1="18" x2="3" y2="18"/></svg>
+                </button>
+                <button class="ribbon-btn icon" id="btn-align-center" title="Align Center">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="10" x2="6" y2="10"/><line x1="21" y1="6" x2="3" y2="6"/><line x1="21" y1="14" x2="3" y2="14"/><line x1="18" y1="18" x2="6" y2="18"/></svg>
+                </button>
+                <button class="ribbon-btn icon" id="btn-align-right" title="Align Right">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="21" y1="10" x2="7" y2="10"/><line x1="21" y1="6" x2="3" y2="6"/><line x1="21" y1="14" x2="3" y2="14"/><line x1="21" y1="18" x2="7" y2="18"/></svg>
+                </button>
+                <button class="ribbon-btn icon" id="btn-align-justify" title="Justify">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="21" y1="10" x2="3" y2="10"/><line x1="21" y1="6" x2="3" y2="6"/><line x1="21" y1="14" x2="3" y2="14"/><line x1="21" y1="18" x2="3" y2="18"/></svg>
+                </button>
+              </div>
+              <div class="group-row">
+                <button class="ribbon-btn icon" id="btn-bullets" title="Bullet List">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/><circle cx="4" cy="6" r="1.5"/><circle cx="4" cy="12" r="1.5"/><circle cx="4" cy="18" r="1.5"/></svg>
+                </button>
+                <button class="ribbon-btn icon" id="btn-numbers" title="Numbered List">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/></svg>
+                </button>
+                <button class="ribbon-btn icon" id="btn-indent-less" title="Decrease Indent">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="7 8 3 12 7 16"/><line x1="21" y1="12" x2="11" y2="12"/><line x1="21" y1="6" x2="11" y2="6"/><line x1="21" y1="18" x2="11" y2="18"/></svg>
+                </button>
+                <button class="ribbon-btn icon" id="btn-indent-more" title="Increase Indent">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="13 8 17 12 13 16"/><line x1="21" y1="12" x2="3" y2="12"/><line x1="21" y1="6" x2="3" y2="6"/><line x1="21" y1="18" x2="3" y2="18"/></svg>
+                </button>
+              </div>
+              <span class="group-label">Paragraph</span>
+            </div>
+
+            <!-- Styles Gallery Group -->
+            <div class="ribbon-group styles-gallery">
+              <div class="style-cards-container">
+                <button class="style-card active" data-style="p"><span class="preview">Normal</span></button>
+                <button class="style-card" data-style="h1"><span class="preview h1">Heading 1</span></button>
+                <button class="style-card" data-style="h2"><span class="preview h2">Heading 2</span></button>
+                <button class="style-card" data-style="h3"><span class="preview h3">Heading 3</span></button>
+                <button class="style-card" data-style="title"><span class="preview title">Title</span></button>
+                <button class="style-card" data-style="quote"><span class="preview quote">Quote</span></button>
+              </div>
+              <span class="group-label">Styles</span>
+            </div>
+          </div><!-- /pane-home -->
+
+          <!-- 2. INSERT TAB PANE -->
+          <div class="ribbon-pane" id="pane-insert">
+            <div class="ribbon-group">
+              <div class="group-row">
+                <button class="ribbon-btn big" id="btn-insert-table">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+                  <span>Table</span>
+                </button>
+                <button class="ribbon-btn big" id="btn-insert-image">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                  <span>Image</span>
+                </button>
+                <button class="ribbon-btn big" id="btn-insert-shape">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><rect x="8" y="8" width="8" height="8"/></svg>
+                  <span>Shape</span>
+                </button>
+              </div>
+              <span class="group-label">Illustrations</span>
+            </div>
+
+            <div class="ribbon-group">
+              <div class="group-row">
+                <button class="ribbon-btn big" id="btn-insert-link">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                  <span>Link</span>
+                </button>
+                <button class="ribbon-btn big" id="btn-insert-comment">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                  <span>Comment</span>
+                </button>
+                <button class="ribbon-btn big" id="btn-insert-pagebreak">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12" stroke-dasharray="4 4"/><rect x="5" y="2" width="14" height="7"/><rect x="5" y="15" width="14" height="7"/></svg>
+                  <span>Page Break</span>
+                </button>
+              </div>
+              <span class="group-label">Elements</span>
+            </div>
+          </div><!-- /pane-insert -->
+
+          <!-- 3. LAYOUT TAB PANE -->
+          <div class="ribbon-pane" id="pane-layout">
+            <div class="ribbon-group">
+              <div class="group-col">
+                <div class="layout-control-row">
+                  <label>Margins:</label>
+                  <select id="layout-margins-select" class="ribbon-select">
+                    <option value="normal" selected>Normal (1 in / 2.54 cm)</option>
+                    <option value="narrow">Narrow (0.5 in / 1.27 cm)</option>
+                    <option value="wide">Wide (2 in / 5 cm)</option>
+                  </select>
+                </div>
+                <div class="layout-control-row">
+                  <label>Orientation:</label>
+                  <select id="layout-orientation-select" class="ribbon-select">
+                    <option value="portrait" selected>Portrait</option>
+                    <option value="landscape">Landscape</option>
+                  </select>
+                </div>
+              </div>
+              <span class="group-label">Page Setup</span>
+            </div>
+            <div class="ribbon-group">
+              <div class="group-col">
+                <div class="layout-control-row">
+                  <label>Paper Size:</label>
+                  <select id="layout-size-select" class="ribbon-select">
+                    <option value="a4" selected>A4 (210 x 297 mm)</option>
+                    <option value="letter">US Letter (8.5 x 11 in)</option>
+                  </select>
+                </div>
+              </div>
+              <span class="group-label">Paper</span>
+            </div>
+          </div><!-- /pane-layout -->
+
+          <!-- 4. REVIEW TAB PANE -->
+          <div class="ribbon-pane" id="pane-review">
+            <div class="ribbon-group">
+              <div class="group-row">
+                <button class="ribbon-btn big" id="btn-word-count">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+                  <span>Word Count</span>
+                </button>
+                <button class="ribbon-btn big" id="btn-spellcheck-toggle">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6L9 17l-5-5"/></svg>
+                  <span>Spell Check</span>
+                </button>
+              </div>
+              <span class="group-label">Proofing</span>
+            </div>
+          </div><!-- /pane-review -->
+
+          <!-- 5. VIEW TAB PANE -->
+          <div class="ribbon-pane" id="pane-view">
+            <div class="ribbon-group">
+              <div class="group-row">
+                <button class="ribbon-btn big active" id="btn-view-pagelayout">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="2" width="16" height="20" rx="2"/></svg>
+                  <span>Page Layout</span>
+                </button>
+                <button class="ribbon-btn big" id="btn-view-darkmode">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                  <span>Dark Canvas</span>
+                </button>
+              </div>
+              <span class="group-label">Document Views</span>
+            </div>
+            <div class="ribbon-group">
+              <div class="group-col">
+                <button class="ribbon-btn small" id="btn-zoom-fitw"><span>Fit Width</span></button>
+                <button class="ribbon-btn small" id="btn-zoom-100"><span>100%</span></button>
+                <button class="ribbon-btn small" id="btn-zoom-fitp"><span>Fit Page</span></button>
+              </div>
+              <span class="group-label">Zoom Presets</span>
+            </div>
+          </div><!-- /pane-view -->
+
+          <!-- 6. PDF TOOLS TAB PANE (When viewing/editing PDFs) -->
+          <div class="ribbon-pane" id="pane-pdf-tools">
+            <div class="ribbon-group">
+              <div class="group-row">
+                <button class="ribbon-btn big active" id="btn-pdf-mode-edit">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+                  <span>Edit PDF Text</span>
+                </button>
+                <button class="ribbon-btn big" id="btn-pdf-mode-highlight">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2l4 4L7 17H3v-4L14 2z"/><line x1="3" y1="22" x2="21" y2="22"/></svg>
+                  <span>Highlighter</span>
+                </button>
+                <button class="ribbon-btn big" id="btn-pdf-mode-draw">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18.375 2.625a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4 9.375-9.375z"/></svg>
+                  <span>Ink Pen</span>
+                </button>
+              </div>
+              <span class="group-label">PDF In-Place Tools</span>
+            </div>
+            <div class="ribbon-group">
+              <div class="group-row">
+                <button class="ribbon-btn big" id="btn-export-pdf">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                  <span>Download PDF</span>
+                </button>
+              </div>
+              <span class="group-label">Export</span>
+            </div>
+          </div><!-- /pane-pdf-tools -->
+
+          <!-- 7. AI & PLUGINS TAB PANE -->
+          <div class="ribbon-pane" id="pane-ai-tools">
+            <div class="ribbon-group">
+              <div class="group-row">
+                <button class="ribbon-btn big" id="btn-ai-summarize">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="21" y1="10" x2="7" y2="10"/><line x1="21" y1="6" x2="3" y2="6"/><line x1="21" y1="14" x2="3" y2="14"/><line x1="21" y1="18" x2="7" y2="18"/></svg>
+                  <span>Summarize</span>
+                </button>
+                <button class="ribbon-btn big" id="btn-ai-exam-questions">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                  <span>Exam Questions</span>
+                </button>
+                <button class="ribbon-btn big" id="btn-ai-explain">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                  <span>Explain Concept</span>
+                </button>
+                <button class="ribbon-btn big" id="btn-ai-quiz">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+                  <span>Revision Quiz</span>
+                </button>
+              </div>
+              <span class="group-label">Docly AI Intelligence</span>
+            </div>
+          </div><!-- /pane-ai-tools -->
+
+        </div>
+      </nav>
+
+      <!-- ── The ONLYOFFICE Horizontal Measurement Ruler ── -->
+      <div id="horizontal-ruler">
+        <div class="ruler-track" id="ruler-ticks">
+          <!-- Ticks generated by JS -->
+        </div>
+      </div>
+
+      <!-- ── Main Workspace Body (Left Nav + Stage + Right Inspector) ── -->
+      <div id="editor-workspace">
+
+        <!-- Left Navigation Sidebar (Collapsible) -->
+        <aside id="editor-left-nav" class="nav-drawer collapsed">
+          <div class="nav-drawer-header">
+            <span class="drawer-heading" id="left-nav-title">Navigation</span>
+            <button id="btn-close-left-nav" class="drawer-close-btn">&times;</button>
+          </div>
+          <div class="nav-tabs-header">
+            <button class="nav-tab active" data-nav-tab="outline">Headings</button>
+            <button class="nav-tab" data-nav-tab="pages">Pages</button>
+            <button class="nav-tab" data-nav-tab="search">Search</button>
+          </div>
+          <div class="nav-tab-content">
+            <div id="nav-pane-outline" class="nav-pane active">
+              <div id="headings-tree" class="headings-tree">
+                <!-- Injected headings -->
+              </div>
+            </div>
+            <div id="nav-pane-pages" class="nav-pane">
+              <div id="editor-thumbnails-list" class="editor-thumbs-list">
+                <!-- Page thumbnails -->
+              </div>
+            </div>
+            <div id="nav-pane-search" class="nav-pane">
+              <div class="nav-search-box">
+                <input type="text" id="editor-find-input" placeholder="Search text...">
+                <div class="search-actions">
+                  <button id="editor-find-prev" class="btn-subtle">&uarr; Prev</button>
+                  <button id="editor-find-next" class="btn-subtle">&darr; Next</button>
+                </div>
+                <span id="editor-find-count" class="search-count"></span>
+              </div>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Document Stage / Viewport -->
+        <section id="editor-stage">
+          <!-- Continuous Paper Pages Container -->
+          <div id="paper-viewport">
+
+            <!-- MODE 1: Rich Text Document (DOCX style) -->
+            <div id="docx-container" class="active-mode-container">
+              <div class="a4-page-sheet" id="docx-page-1">
+                <!-- Header area -->
+                <div class="sheet-header-area">
+                  <span class="sheet-meta-left" contenteditable="false">Docly Document</span>
+                  <span class="sheet-meta-right" contenteditable="false">Page 1</span>
+                </div>
+                <!-- Editable Content Area -->
+                <div class="sheet-content-editable" id="active-document-body" contenteditable="true" spellcheck="true">
+                  <h1>Computer Networks — Unit 4: Transport Layer</h1>
+                  <p>This document contains important 5-mark and 10-mark exam questions, concept summaries, and technical tables for semester revision.</p>
+                  
+                  <h2>1. Transport Layer Core Services</h2>
+                  <p>The transport layer sits between the application layer and network layer. It provides <strong>process-to-process delivery</strong> using 16-bit port addresses (0 to 65535).</p>
+                  <ul>
+                    <li><strong>Multiplexing &amp; Demultiplexing:</strong> Combining data from multiple sockets into one IP flow and unpacking them at the receiver.</li>
+                    <li><strong>Reliability:</strong> Error detection via checksums, cumulative ACKs, and retransmission of lost segments.</li>
+                    <li><strong>Flow Control:</strong> Prevents buffer overflow at the receiver using sliding window mechanics.</li>
+                  </ul>
+
+                  <h2>2. Protocol Comparison: TCP vs UDP</h2>
+                  <table class="docly-styled-table">
+                    <thead>
+                      <tr>
+                        <th>Feature</th>
+                        <th>TCP (Transmission Control Protocol)</th>
+                        <th>UDP (User Datagram Protocol)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><strong>Connection</strong></td>
+                        <td>Connection-oriented (3-way handshake)</td>
+                        <td>Connectionless (no prior handshake)</td>
+                      </tr>
+                      <tr>
+                        <td><strong>Reliability</strong></td>
+                        <td>Guaranteed in-order delivery with ACK</td>
+                        <td>Best-effort delivery; packets may drop</td>
+                      </tr>
+                      <tr>
+                        <td><strong>Header Overhead</strong></td>
+                        <td>20 to 60 bytes</td>
+                        <td>8 bytes (Fixed, lightweight)</td>
+                      </tr>
+                      <tr>
+                        <td><strong>Speed</strong></td>
+                        <td>Slower due to flow &amp; congestion overhead</td>
+                        <td>Ultra-fast, minimal latency</td>
+                      </tr>
+                    </tbody>
+                  </table>
+
+                  <h2>3. TCP Control Flags (RFC Standard)</h2>
+                  <p>The 6-bit control flags determine segment semantics:</p>
+                  <ol>
+                    <li><code>URG</code>: Urgent pointer is valid; process urgently.</li>
+                    <li><code>ACK</code>: Acknowledgement number is valid.</li>
+                    <li><code>PSH</code>: Push data immediately to the application.</li>
+                    <li><code>RST</code>: Abnormally reset the connection.</li>
+                    <li><code>SYN</code>: Synchronize sequence numbers to establish connection.</li>
+                    <li><code>FIN</code>: Terminate data stream gracefully.</li>
+                  </ol>
+                </div>
+              </div>
+            </div>
+
+            <!-- MODE 2: PDF Document Viewer / Editor -->
+            <div id="pdf-container" class="hidden">
+              <div id="pdf-pages-mount"></div>
+            </div>
+
+            <!-- MODE 3: Spreadsheet Grid (XLSX style) -->
+            <div id="spreadsheet-container" class="hidden">
+              <div class="sheet-formula-bar">
+                <span class="active-cell-badge" id="formula-cell-badge">A1</span>
+                <span class="formula-fx">fx</span>
+                <input type="text" id="formula-input" placeholder="Type a value or formula (e.g. =SUM(B2:B5))...">
+              </div>
+              <div class="sheet-grid-wrapper" id="sheet-grid-mount">
+                <!-- Rendered 26 columns x 50 rows interactive grid -->
+              </div>
+            </div>
+
+          </div><!-- /paper-viewport -->
+        </section>
+
+        <!-- Right Side AI Assistant / Property Drawer -->
+        <aside id="editor-right-drawer" class="ai-inspector-drawer hidden">
+          <div class="drawer-header">
+            <div class="drawer-title-group">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#e34850" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+              <span>Docly AI Assistant</span>
+            </div>
+            <button id="btn-close-right-drawer" class="drawer-close-btn">&times;</button>
+          </div>
+
+          <!-- Quick AI Action Chips -->
+          <div class="ai-chips-strip">
+            <button class="ai-chip-pill" data-ai-act="summarize">Summarize</button>
+            <button class="ai-chip-pill" data-ai-act="5marks">5-Mark Qs</button>
+            <button class="ai-chip-pill" data-ai-act="explain">Explain TCP</button>
+            <button class="ai-chip-pill" data-ai-act="quiz">Quiz Me</button>
+          </div>
+
+          <!-- Chat log -->
+          <div class="ai-chat-stream" id="ai-chat-stream">
+            <div class="ai-bubble assistant">
+              <div class="ai-bubble-avatar">AI</div>
+              <div class="ai-bubble-content">
+                <p>Hello! I am your <strong>Docly Document AI</strong>. I can draft essays, calculate spreadsheet statistics, summarize exam PDFs, or explain tricky technical concepts.</p>
+                <p>Select any text or click a quick prompt chip above!</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Input bar -->
+          <div class="ai-input-bar">
+            <textarea id="ai-user-prompt" class="ai-input" rows="2" placeholder="Ask AI about this document..."></textarea>
+            <button id="ai-submit-prompt-btn" class="ai-send-btn" title="Send message">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+            </button>
+          </div>
+        </aside>
+
+      </div><!-- /editor-workspace -->
+
+      <!-- ── Bottom Status Bar ── -->
+      <footer id="editor-statusbar">
+        <div class="status-left">
+          <button id="btn-toggle-left-nav" class="status-btn" title="Toggle Navigation Panel">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+            <span id="status-nav-label">Navigation</span>
+          </button>
+          <span class="status-divider"></span>
+          <span id="status-page-info">Page 1 of 1</span>
+          <span class="status-divider"></span>
+          <span id="status-word-count">248 words</span>
+        </div>
+
+        <div class="status-right">
+          <span id="status-language">English (United States)</span>
+          <span class="status-divider"></span>
+          <button id="status-zoom-out" class="status-btn-icon" title="Zoom Out">&minus;</button>
+          <div class="zoom-slider-wrap">
+            <input type="range" id="zoom-range-slider" min="50" max="200" value="100" step="5">
+          </div>
+          <span id="status-zoom-val">100%</span>
+          <button id="status-zoom-in" class="status-btn-icon" title="Zoom In">&plus;</button>
+        </div>
+      </footer>
+
+    </div><!-- /editor-view -->
+
+    <!-- ===================================================================
+         FULL-SCREEN ONLYOFFICE "FILE" DRAWER / MENU
+         =================================================================== -->
+    <div id="file-menu-overlay" class="file-overlay hidden">
+      <div class="file-menu-sidebar">
+        <button id="btn-file-menu-back" class="file-menu-back">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+          <span>Back to document</span>
+        </button>
+        <div class="file-menu-items">
+          <button class="file-menu-item active" data-file-tab="saveas">Save As / Export</button>
+          <button class="file-menu-item" data-file-tab="info">Document Info</button>
+          <button class="file-menu-item" data-file-tab="print">Print</button>
+          <button class="file-menu-item" data-file-tab="settings">Settings</button>
+          <button class="file-menu-item" id="btn-file-close-doc">Close Document</button>
+        </div>
+      </div>
+      <div class="file-menu-content">
+        <!-- Save As Tab -->
+        <div id="file-tab-saveas" class="file-tab-pane active">
+          <h2>Save Copy / Export Document</h2>
+          <p class="file-tab-desc">Choose a target format to download or export:</p>
+          <div class="export-cards-grid">
+            <div class="export-card" id="export-as-docx">
+              <span class="badge-icon doc">W</span>
+              <div>
+                <h4>Word Document (.docx)</h4>
+                <p>Standard open XML document format</p>
+              </div>
+            </div>
+            <div class="export-card" id="export-as-pdf">
+              <span class="badge-icon pdf">PDF</span>
+              <div>
+                <h4>PDF Document (.pdf)</h4>
+                <p>Portable document format with exact layout</p>
+              </div>
+            </div>
+            <div class="export-card" id="export-as-txt">
+              <span class="badge-icon" style="background:#607d8b">TXT</span>
+              <div>
+                <h4>Plain Text (.txt)</h4>
+                <p>Unformatted raw text document</p>
+              </div>
+            </div>
+            <div class="export-card" id="export-as-html">
+              <span class="badge-icon" style="background:#ff9800">HTML</span>
+              <div>
+                <h4>Web Page (.html)</h4>
+                <p>Hypertext markup web document</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Document Info Tab -->
+        <div id="file-tab-info" class="file-tab-pane">
+          <h2>Document Information</h2>
+          <div class="info-list">
+            <div class="info-row"><label>Title:</label><span id="doc-info-title">Computer_Networks_Notes.docx</span></div>
+            <div class="info-row"><label>Type:</label><span id="doc-info-type">Word Document (.docx)</span></div>
+            <div class="info-row"><label>Size:</label><span id="doc-info-size">48 KB</span></div>
+            <div class="info-row"><label>Application:</label><span>Docly Desktop Editors v2.0 (Powered by ONLYOFFICE Engine)</span></div>
+          </div>
+        </div>
+
+        <!-- Settings Tab -->
+        <div id="file-tab-settings" class="file-tab-pane">
+          <h2>Application Preferences</h2>
+          <div class="setting-item">
+            <div>
+              <label>Interface Theme</label>
+              <p>Choose your workspace appearance.</p>
+            </div>
+            <select id="pref-theme-select" class="ribbon-select">
+              <option value="theme-onlyoffice" selected>ONLYOFFICE Classic Light</option>
+              <option value="theme-dark">Midnight Charcoal Dark</option>
+              <option value="theme-sepia">Sepia Eye-Care</option>
+            </select>
+          </div>
+          <div class="setting-item">
+            <div>
+              <label>Auto-Save Changes</label>
+              <p>Periodically persist document edits in local storage.</p>
+            </div>
+            <input type="checkbox" id="pref-autosave" checked>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Hidden file input for opening any document -->
+    <input type="file" id="hidden-file-input" accept=".docx,.xlsx,.pptx,.pdf,.txt,.html" hidden>
+
+  </div><!-- /app-root -->
+
+  <!-- Vendor Scripts -->
+  <script src="./vendor/pdf.min.js"></script>
+  <script src="./vendor/pdf-lib.min.js"></script>
+  <script src="sample-pdf.js"></script>
+  <script src="exporter.js"></script>
+
+  <!-- Docly Application Script -->
+  <script src="docly.js"></script>
+</body>
+</html>

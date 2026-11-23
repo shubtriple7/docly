@@ -20,6 +20,7 @@ import { SpreadsheetGrid } from './ui/spreadsheet-grid.js';
 import { RibbonBar } from './ui/ribbon-bar.js';
 import { HubView } from './ui/hub-view.js';
 import { SettingsDialog } from './ui/settings-dialog.js';
+import { FindReplaceController } from './pdf-editor/find-replace.js';
 
 export class DoclyApp {
   constructor() {
@@ -33,6 +34,7 @@ export class DoclyApp {
     this.zoom = new ZoomController(this.store, this.eventBus);
     this.thumbnails = new ThumbnailDrawer(this.eventBus);
     this.textEngine = new TextEngine(this.store, this.eventBus);
+    this.findReplace = new FindReplaceController(this.textEngine, this.store, this.toasts);
     this.pdfViewer = new PdfViewer(this.store, this.eventBus, this.thumbnails, this.textEngine);
     this.exporter = new PdfExporter(this.store, this.eventBus);
     this.study = new StudyManager(this.store, this.eventBus);
@@ -81,6 +83,8 @@ export class DoclyApp {
       this.sheetGrid = new SpreadsheetGrid(sheetMount);
       this.sheetGrid.init();
     }
+
+    this.findReplace.init();
 
     // 3. Register Core Commands
     this.registerCoreCommands();
@@ -143,6 +147,36 @@ export class DoclyApp {
       run: () => {
         const success = this.store.redo();
         if (success) this.toasts.show('Redo', 'info', 1500);
+      }
+    });
+
+    this.commands.register('edit.find', {
+      name: 'Find Text',
+      category: 'Edit',
+      shortcut: 'ctrl+f',
+      run: () => {
+        const navSearchBtn = document.querySelector('.nav-icon-btn[data-drawer="search"]');
+        if (navSearchBtn) navSearchBtn.click();
+        const input = document.getElementById('editor-find-input');
+        if (input) {
+          input.focus();
+          input.select();
+        }
+      }
+    });
+
+    this.commands.register('edit.replace', {
+      name: 'Find and Replace',
+      category: 'Edit',
+      shortcut: 'ctrl+h',
+      run: () => {
+        const navSearchBtn = document.querySelector('.nav-icon-btn[data-drawer="search"]');
+        if (navSearchBtn) navSearchBtn.click();
+        const input = document.getElementById('editor-find-input');
+        if (input) {
+          input.focus();
+          input.select();
+        }
       }
     });
 
@@ -382,13 +416,14 @@ export class DoclyApp {
   async openFileFromBytes(name, bytes) {
     const ext = name.split('.').pop().toLowerCase();
     const doc = this.tabManager.createDocument(ext, name);
-    doc.pdfBytes = bytes;
+    // Keep an untouched copy for pdf-lib export (PDF.js worker detaches transferred ArrayBuffers)
+    doc.pdfBytes = bytes.slice(0);
 
     this.showEditor();
 
     if (ext === 'pdf') {
       try {
-        await this.pdfViewer.loadDocument(bytes);
+        await this.pdfViewer.loadDocument(bytes.slice(0));
         this.toasts.show(`Loaded ${name}`, 'success');
       } catch (err) {
         console.error('PDF render failed:', err);

@@ -1,132 +1,134 @@
 /**
  * Docly PDF Exporter
- * Shared renderEditedRun implementation used for on-screen WYSIWYG masks and pdf-lib export.
+ * WYSIWYG export using pdf-lib + fontkit to embed matched bundled TTF fonts
+ * so exported PDF matches the on-screen render exactly.
  */
 
-export function renderEditedRun({
-  ctx = null,
-  page = null,
-  text,
-  font,
-  size,
-  color,
-  bg,
-  x,
-  y,
-  width,
-  height
-}) {
-  // 1. Canvas / Preview rendering
-  if (ctx) {
-    if (bg) {
-      ctx.fillStyle = bg;
-      ctx.fillRect(x, y - height, width, height);
-    }
-    if (color) ctx.fillStyle = color;
-    if (font) ctx.font = font;
-    ctx.fillText(text, x, y);
-    return;
-  }
+import { renderEditedRun } from './shared-render.js';
 
-  // 2. pdf-lib export rendering
-  if (page) {
-    const parseHex = (hex) => {
-      const clean = (hex || '#000000').replace('#', '');
-      return {
-        r: parseInt(clean.slice(0, 2), 16) / 255 || 0,
-        g: parseInt(clean.slice(2, 4), 16) / 255 || 0,
-        b: parseInt(clean.slice(4, 6), 16) / 255 || 0
-      };
-    };
-
-    if (bg) {
-      const bgRgb = parseHex(bg);
-      page.drawRectangle({
-        x,
-        y: y - 2,
-        width,
-        height,
-        color: window.PDFLib.rgb(bgRgb.r, bgRgb.g, bgRgb.b)
-      });
-    }
-
-    const textRgb = parseHex(color);
-    page.drawText(text, {
-      x,
-      y,
-      size,
-      font: font || undefined,
-      color: window.PDFLib.rgb(textRgb.r, textRgb.g, textRgb.b)
-    });
-  }
-}
+export { renderEditedRun };
 
 export class PdfExporter {
   constructor(store, eventBus) {
     this.store = store;
     this.eventBus = eventBus;
+    this.fontCache = new Map();
   }
 
-  async exportDocument(pdfBytes, editsMap, outputFileName = 'exported_document.pdf') {
-    if (!window.PDFLib) {
-      throw new Error('PDF-lib is not available.');
+  async loadFontBytes(ttfPath) {
+    if (
+      typeof window !== 'undefined' &&
+      window.electronAPI &&
+      typeof window.electronAPI.readFile === 'function'
+    ) {
+      try {
+        const res = await window.electronAPI.readFile(ttfPath);
+        if (res && res.bytes) return new Uint8Array(res.bytes);
+      } catch {
+        // Fall back to fetch
+      }
+    }
+    // Web / local fetch fallback
+    const res = await fetch(ttfPath);
+    const buf = await res.arrayBuffer();
+    return new Uint8Array(buf);
+  }
+
+  async exportDocument(pdfBytes, editsMap, outputFileName = 'edited_document.pdf') {
+    const PDFLib = window.PDFLib;
+    if (!PDFLib) {
+      throw new Error('pdf-lib is not available in window.');
     }
 
-    const { PDFDocument, StandardFonts } = window.PDFLib;
+    const { PDFDocument, StandardFonts } = PDFLib;
     const pdfDoc = await PDFDocument.load(pdfBytes);
-    const helvetica = await pdfDoc.embedFont(StandardFonts.Helvetica);
-    const helveticaBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-    const timesRoman = await pdfDoc.embedFont(StandardFonts.TimesRoman);
-    const courier = await pdfDoc.embedFont(StandardFonts.Courier);
+
+    // Register fontkit for custom font embedding
+    if (typeof window !== 'undefined' && window.fontkit) {
+      pdfDoc.registerFontkit(window.fontkit);
+    }
 
     const pages = pdfDoc.getPages();
+    const embeddedFontsCache = new Map();
+
+    // Standard fallback fonts
+    const stdHelvetica = await pdfDoc.embedFont(StandardFonts.Helvetica);
+    const stdHelveticaBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+    const stdTimes = await pdfDoc.embedFont(StandardFonts.TimesRoman);
+    const stdCourier = await pdfDoc.embedFont(StandardFonts.Courier);
 
     // Apply all edits per page
     if (editsMap) {
-      Object.keys(editsMap).forEach((pageNumStr) => {
+      for (const pageNumStr of Object.keys(editsMap)) {
         const pageIdx = parseInt(pageNumStr, 10) - 1;
-        if (pageIdx < 0 || pageIdx >= pages.length) return;
+        if (pageIdx < 0 || pageIdx >= pages.length) continue;
         const page = pages[pageIdx];
 
         const pageEdits = editsMap[pageNumStr] || [];
-        pageEdits.forEach((edit) => {
-          let font = helvetica;
-          if (edit.bold) font = helveticaBold;
-          if (edit.fontFamily && edit.fontFamily.toLowerCase().includes('times')) font = timesRoman;
-          if (edit.fontFamily && edit.fontFamily.toLowerCase().includes('mono')) font = courier;
+        for (const edit of pageEdits) {
+          let chosenFont = stdHelvetica;
 
-          renderEditedRun({
-            page,
-            text: edit.newText || edit.text,
-            font,
-            size: edit.pdfFontSize || edit.fontSize || 12,
-            color: edit.color,
-            bg: edit.maskBg,
-            x: edit.pdfX,
-            y: edit.pdfY,
-            width: edit.width,
-            height: edit.height
-          });
-        });
-      });
+          if (edit.ttfFile && window.fontkit) {
+            try {
+              if (embeddedFontsCache.has(edit.ttfFile)) {
+                chosenFont = embeddedFontsCache.get(edit.ttfFile);
+              } else {
+                const bytes = await this.loadFontBytes(edit.ttfFile);
+                chosenFont = await pdfDoc.embedFont(bytes);
+                embeddedFontsCache.set(edit.ttfFile, chosenFont);
+              }
+            } catch (fontErr) {
+              console.warn(
+                `Could not embed custom TTF ${edit.ttfFile}, falling back to standard font:`,
+                fontErr
+              );
+              if (edit.isBold) chosenFont = stdHelveticaBold;
+              else if (edit.fontCategory === 'serif') chosenFont = stdTimes;
+              else if (edit.fontCategory === 'mono') chosenFont = stdCourier;
+            }
+          } else {
+            if (edit.isBold) chosenFont = stdHelveticaBold;
+            else if (edit.fontCategory === 'serif') chosenFont = stdTimes;
+            else if (edit.fontCategory === 'mono') chosenFont = stdCourier;
+          }
+
+          renderEditedRun(
+            {
+              text: edit.text || edit.newText || '',
+              pdfX: edit.pdfX,
+              pdfY: edit.pdfY,
+              pdfWidth: edit.pdfWidth || edit.width || 100,
+              pdfHeight: edit.pdfHeight || edit.height || 20,
+              pdfFontSize: edit.pdfFontSize || 12,
+              bg: edit.maskBg || edit.bg || '#ffffff',
+              color: edit.color || '#000000',
+              primaryFamily: edit.primaryFamily,
+              fontFamily: edit.fontFamily
+            },
+            {
+              type: 'pdf-lib',
+              page,
+              embeddedFont: chosenFont,
+              PDFLib
+            }
+          );
+        }
+      }
     }
 
-    const savedBytes = await pdfDoc.save();
-    this.downloadBlob(savedBytes, outputFileName, 'application/pdf');
-    return savedBytes;
-  }
+    const exportedBytes = await pdfDoc.save();
 
-  downloadBlob(bytes, filename, mimeType) {
-    const blob = new Blob([bytes], { type: mimeType });
+    // Trigger download in browser / electron
+    const blob = new Blob([exportedBytes], { type: 'application/pdf' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = filename;
+    a.download = outputFileName.endsWith('.pdf') ? outputFileName : `${outputFileName}.pdf`;
     document.body.appendChild(a);
     a.click();
-    setTimeout(() => {
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    }, 100);
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+
+    return exportedBytes;
   }
 }

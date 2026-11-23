@@ -4,10 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Docly — Desktop Editors</title>
-  <!-- Google Fonts: Inter & JetBrains Mono -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <!-- Local Bundled Fonts Loaded via styles.css -->
   <link rel="stylesheet" href="styles.css">
 </head>
 <body data-app-view="hub" class="theme-onlyoffice">
@@ -567,10 +564,28 @@
             </div>
             <div id="nav-pane-search" class="nav-pane">
               <div class="nav-search-box">
-                <input type="text" id="editor-find-input" placeholder="Search text...">
-                <div class="search-actions">
-                  <button id="editor-find-prev" class="btn-subtle">&uarr; Prev</button>
-                  <button id="editor-find-next" class="btn-subtle">&darr; Next</button>
+                <div class="find-field-row">
+                  <input type="text" id="editor-find-input" placeholder="Search text...">
+                  <div class="search-actions">
+                    <button id="editor-find-prev" class="btn-subtle" title="Previous match">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="18 15 12 9 6 15"/></svg>
+                    </button>
+                    <button id="editor-find-next" class="btn-subtle" title="Next match">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+                    </button>
+                  </div>
+                </div>
+                <div class="find-field-row">
+                  <input type="text" id="find-replace-input" placeholder="Replace with...">
+                  <div class="search-actions">
+                    <button id="find-replace-one-btn" class="btn-subtle" title="Replace current match">Replace</button>
+                    <button id="find-replace-all-btn" class="btn-subtle" title="Replace all occurrences">All</button>
+                  </div>
+                </div>
+                <div class="find-options-row">
+                  <label class="find-opt-label"><input type="checkbox" id="find-opt-case"> Match Case</label>
+                  <label class="find-opt-label"><input type="checkbox" id="find-opt-word"> Whole Word</label>
+                  <label class="find-opt-label"><input type="checkbox" id="find-opt-regex"> Regex</label>
                 </div>
                 <span id="editor-find-count" class="search-count"></span>
               </div>
@@ -834,6 +849,7 @@
   </div><!-- /app-root -->
 
   <!-- Vendor Scripts -->
+  <script src="./vendor/fontkit.min.js"></script>
   <script src="./vendor/pdf.min.js"></script>
   <script src="./vendor/pdf-lib.min.js"></script>
   <script src="sample-pdf.js"></script>

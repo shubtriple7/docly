@@ -8,7 +8,10 @@
     "desktop": "electron .",
     "app": "electron .",
     "web": "node server.js",
-    "serve": "npx serve -l 3000 ."
+    "serve": "npx serve -l 3000 .",
+    "test": "electron tests/run-all-tests.js",
+    "lint": "npx eslint src/ tests/",
+    "format": "npx prettier --write \"src/**/*.{js,css,html}\" \"tests/**/*.{js,json}\""
   },
   "keywords": [
     "docly",
@@ -23,6 +26,9 @@
   "author": "Antigravity",
   "license": "MIT",
   "devDependencies": {
-    "electron": "^45.4.1"
+    "@playwright/test": "^1.65.1",
+    "electron": "^45.4.1",
+    "eslint": "^10.15.0",
+    "prettier": "^3.10.1"
   }
 }

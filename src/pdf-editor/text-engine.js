@@ -33,6 +33,9 @@ export class TextEngine {
       const pdfFontSize = Math.sqrt(tx[0] * tx[0] + tx[1] * tx[1]);
       const fontSizePx = pdfFontSize * viewport.scale;
 
+      const rotationRad = Math.atan2(tx[1], tx[0]);
+      const rotationDeg = Math.round(((rotationRad * 180) / Math.PI) * 10) / 10;
+
       const width = item.width ? item.width * viewport.scale : text.length * fontSizePx * 0.55;
       const height = fontSizePx * 1.25;
 
@@ -50,6 +53,8 @@ export class TextEngine {
         pdfY: tx[5],
         fontSizePx,
         pdfFontSize,
+        rotationRad,
+        rotationDeg,
         fontMeta
       });
     });
@@ -159,6 +164,12 @@ export class TextEngine {
       block.dataset.pdfY = String(line.pdfY);
       block.dataset.sampledBg = sampledBg;
       block.dataset.sampledText = sampledText;
+
+      if (line.rotationDeg && Math.abs(line.rotationDeg) > 0.5) {
+        block.style.transform = `rotate(${-line.rotationDeg}deg)`;
+        block.style.transformOrigin = '0 0';
+        block.dataset.rotationDeg = String(line.rotationDeg);
+      }
 
       block.addEventListener('click', (e) => {
         const state = this.store.getState();
@@ -440,6 +451,8 @@ export class TextEngine {
         fontStyle,
         isBold: fontWeight === '700' || fontWeight === 'bold',
         isItalic: fontStyle === 'italic',
+        rotationDeg: parseFloat(block.dataset.rotationDeg) || 0,
+        rotationRad: (((parseFloat(block.dataset.rotationDeg) || 0) * Math.PI) / 180),
         ttfFile,
         text: newText,
         originalText: origText

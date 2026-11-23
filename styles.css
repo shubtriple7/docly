@@ -1186,16 +1186,27 @@ body[data-app-view="editor"] #editor-view {
   background: var(--stage-bg);
   overflow-y: auto;
   overflow-x: auto;
-  display: flex;
-  justify-content: center;
+  display: block;
   padding: 30px 20px 80px;
 }
 
 #paper-viewport {
+  margin: 0 auto;
+  width: fit-content;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 28px;
+}
+
+#pdf-container,
+#pdf-pages-mount {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 28px;
+  width: fit-content;
+  margin: 0 auto;
 }
 
 /* The A4 Realistic Page Sheet (ONLYOFFICE Style) */

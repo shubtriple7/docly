@@ -32,7 +32,7 @@ app.whenReady().then(async () => {
     console.log(`${mark}: ${name} ${details ? `(${details})` : ''}`);
   }
 
-  win.loadURL('http://localhost:3000');
+  win.loadURL(process.env.DOCLY_TEST_ORIGIN || 'http://127.0.0.1:3000');
 
   win.webContents.on('did-finish-load', async () => {
     try {

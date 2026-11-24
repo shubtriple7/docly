@@ -1,14 +1,33 @@
-/**
- * Docly Ollama Client (Local AI Engine)
- * Strictly local inference via Ollama HTTP API (http://127.0.0.1:11434).
- * Completely zero cloud dependencies, zero external APIs, zero telemetry.
- */
+async function* jsonLines(body) {
+  if (!body) return;
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let pending = '';
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      pending += done ? decoder.decode() : decoder.decode(value, { stream: true });
+      const lines = pending.split('\n');
+      pending = done ? '' : lines.pop();
+      if (pending.length > 8 * 1024 * 1024) throw new Error('Ollama record is too large');
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const record = JSON.parse(line);
+        if (record.error) throw new Error(record.error);
+        yield record;
+      }
+      if (done) break;
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
 
 export class OllamaClient {
   constructor(baseUrl = 'http://127.0.0.1:11434') {
     this.setBaseUrl(baseUrl);
     this.timeoutMs = 30000;
-    this.maxRetries = 2;
   }
 
   setBaseUrl(url) {
@@ -21,16 +40,26 @@ export class OllamaClient {
     this.baseUrl = endpoint.href.replace(/\/+$/, '');
   }
 
+  async request(endpoint, body, signal, timeout = this.timeoutMs) {
+    const deadline = AbortSignal.timeout(timeout);
+    const options = {
+      method: body ? 'POST' : 'GET',
+      redirect: 'error',
+      signal: signal ? AbortSignal.any([signal, deadline]) : deadline
+    };
+    if (body) {
+      options.headers = { 'Content-Type': 'application/json' };
+      options.body = JSON.stringify(body);
+    }
+    const response = await fetch(this.baseUrl + endpoint, options);
+    if (!response.ok) throw new Error('Ollama ' + endpoint + ' returned HTTP ' + response.status);
+    return response;
+  }
+
   async isOnline() {
     try {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 2000);
-      const res = await fetch(`${this.baseUrl}/api/tags`, {
-        method: 'GET',
-        signal: ctrl.signal
-      });
-      clearTimeout(timer);
-      return res.ok;
+      await this.request('/api/tags', null, null, 2000);
+      return true;
     } catch {
       return false;
     }
@@ -38,235 +67,58 @@ export class OllamaClient {
 
   async listModels() {
     try {
-      const res = await fetch(`${this.baseUrl}/api/tags`, { method: 'GET' });
-      if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
-      const data = await res.json();
-      return (data.models || []).map((m) => ({
-        name: m.name,
-        size: m.size || 0,
-        modifiedAt: m.modified_at || '',
-        digest: m.digest || ''
+      const response = await this.request('/api/tags');
+      const data = await response.json();
+      return (data.models || []).map((model) => ({
+        name: model.name,
+        size: model.size || 0,
+        modifiedAt: model.modified_at || '',
+        digest: model.digest || ''
       }));
-    } catch (err) {
-      console.warn('Failed listing Ollama models:', err.message);
+    } catch (error) {
+      console.warn('Failed listing Ollama models:', error.message);
       return [];
     }
   }
 
-  async chat({
-    model,
-    messages = [],
-    stream = false,
-    options = {},
-    signal = null,
-    onChunk = null
-  }) {
-    const url = `${this.baseUrl}/api/chat`;
-    const body = {
-      model,
-      messages,
-      stream,
-      options: {
-        temperature: options.temperature !== undefined ? options.temperature : 0.7,
-        num_ctx: options.num_ctx || 4096,
-        ...options
-      }
-    };
-
-    const ctrl = new AbortController();
-    if (signal) {
-      if (signal.aborted) {
-        ctrl.abort();
-      } else {
-        signal.addEventListener('abort', () => ctrl.abort());
+  async output(endpoint, body, signal, onChunk, getText) {
+    const response = await this.request(endpoint, body, signal);
+    if (!body.stream || !response.body) return getText(await response.json()) || '';
+    let content = '';
+    for await (const record of jsonLines(response.body)) {
+      const delta = getText(record);
+      if (delta) {
+        content += delta;
+        onChunk?.(delta, content);
       }
     }
-
-    try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: ctrl.signal
-      });
-
-      if (!res.ok) {
-        throw new Error(`Ollama chat error ${res.status}: ${res.statusText}`);
-      }
-
-      if (stream && res.body) {
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let fullContent = '';
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          const chunkStr = decoder.decode(value, { stream: true });
-          const lines = chunkStr.split('\n').filter(Boolean);
-
-          for (const line of lines) {
-            try {
-              const data = JSON.parse(line);
-              if (data.message && data.message.content) {
-                const delta = data.message.content;
-                fullContent += delta;
-                if (onChunk) onChunk(delta, fullContent);
-              }
-            } catch {}
-          }
-        }
-        return fullContent;
-      } else {
-        const data = await res.json();
-        return (data.message && data.message.content) || '';
-      }
-    } catch (err) {
-      if (err.name === 'AbortError' || (signal && signal.aborted)) {
-        const abortErr = new Error('Request was aborted');
-        abortErr.name = 'AbortError';
-        throw abortErr;
-      }
-      throw err;
-    }
+    return content;
   }
 
-  async generate({
-    model,
-    prompt,
-    system = '',
-    stream = false,
-    options = {},
-    signal = null,
-    onChunk = null
-  }) {
-    const url = `${this.baseUrl}/api/generate`;
-    const body = {
-      model,
-      prompt,
-      system,
-      stream,
-      options: {
-        temperature: options.temperature !== undefined ? options.temperature : 0.7,
-        num_ctx: options.num_ctx || 4096,
-        ...options
-      }
-    };
+  chat({ model, messages = [], stream = false, options = {}, signal = null, onChunk = null }) {
+    return this.output('/api/chat', { model, messages, stream, options: { temperature: 0.7, num_ctx: 4096, ...options } },
+      signal, onChunk, (data) => data.message?.content);
+  }
 
-    const ctrl = new AbortController();
-    if (signal) {
-      if (signal.aborted) {
-        ctrl.abort();
-      } else {
-        signal.addEventListener('abort', () => ctrl.abort());
-      }
-    }
-
-    try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        signal: ctrl.signal
-      });
-
-      if (!res.ok) {
-        throw new Error(`Ollama generate error ${res.status}: ${res.statusText}`);
-      }
-
-      if (stream && res.body) {
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let fullContent = '';
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          const chunkStr = decoder.decode(value, { stream: true });
-          const lines = chunkStr.split('\n').filter(Boolean);
-
-          for (const line of lines) {
-            try {
-              const data = JSON.parse(line);
-              if (data.response) {
-                const delta = data.response;
-                fullContent += delta;
-                if (onChunk) onChunk(delta, fullContent);
-              }
-            } catch {}
-          }
-        }
-        return fullContent;
-      } else {
-        const data = await res.json();
-        return data.response || '';
-      }
-    } catch (err) {
-      if (err.name === 'AbortError' || (signal && signal.aborted)) {
-        const abortErr = new Error('Request was aborted');
-        abortErr.name = 'AbortError';
-        throw abortErr;
-      }
-      throw err;
-    }
+  generate({ model, prompt, system = '', stream = false, options = {}, signal = null, onChunk = null }) {
+    return this.output('/api/generate', { model, prompt, system, stream, options: { temperature: 0.7, num_ctx: 4096, ...options } },
+      signal, onChunk, (data) => data.response);
   }
 
   async embeddings({ model, prompt, signal = null }) {
-    const url = `${this.baseUrl}/api/embeddings`;
-    const ctrl = new AbortController();
-    if (signal) signal.addEventListener('abort', () => ctrl.abort());
-
     try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, prompt }),
-        signal: ctrl.signal
-      });
-
-      if (!res.ok) return null;
-      const data = await res.json();
+      const response = await this.request('/api/embeddings', { model, prompt }, signal);
+      const data = await response.json();
       return Array.isArray(data.embedding) ? data.embedding : null;
-    } catch (err) {
-      console.warn('Embeddings request error:', err.message);
+    } catch (error) {
+      if (!signal?.aborted) console.warn('Embeddings request error:', error.message);
       return null;
     }
   }
 
   async pull({ model, signal = null, onProgress = null }) {
-    const url = `${this.baseUrl}/api/pull`;
-    const ctrl = new AbortController();
-    if (signal) signal.addEventListener('abort', () => ctrl.abort());
-
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: model, stream: true }),
-      signal: ctrl.signal
-    });
-
-    if (!res.ok) {
-      throw new Error(`Pull failed ${res.status}: ${res.statusText}`);
-    }
-
-    if (res.body && onProgress) {
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        const chunkStr = decoder.decode(value, { stream: true });
-        const lines = chunkStr.split('\n').filter(Boolean);
-
-        for (const line of lines) {
-          try {
-            const data = JSON.parse(line);
-            onProgress(data);
-          } catch {}
-        }
-      }
-    }
+    const response = await this.request('/api/pull', { name: model, stream: true }, signal, 15 * 60 * 1000);
+    for await (const record of jsonLines(response.body)) onProgress?.(record);
     return { success: true, model };
   }
 }

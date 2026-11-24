@@ -182,7 +182,7 @@ export class AnnotationManager {
   }
 
   // 5. STICKY NOTE ANNOTATION
-  insertStickyNote(x = 100, y = 150, text = 'Review note: check terminology.') {
+  insertStickyNote(_x = 100, _y = 150, text = 'Review note: check terminology.') {
     return this.addStickyNote(text);
   }
 

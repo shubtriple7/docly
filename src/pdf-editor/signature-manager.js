@@ -19,7 +19,7 @@ export class SignatureManager {
     this.pdfViewer = pdfViewer;
   }
 
-  getPageScale(pageWrap = null) {
+  getPageScale(_pageWrap = null) {
     if (this.pdfViewer && typeof this.pdfViewer.getEffectiveScale === 'function') {
       return this.pdfViewer.getEffectiveScale();
     }
@@ -410,7 +410,6 @@ export class SignatureManager {
   bindInteractiveHandles(wrap, pageWrap, pageNum, sigId) {
     let isMoving = false;
     let isResizing = false;
-    let isRotating = false;
     let startX = 0;
     let startY = 0;
     let startLeft = 0;
@@ -422,7 +421,6 @@ export class SignatureManager {
     wrap.addEventListener('mousedown', (e) => {
       const handle = e.target.dataset.handle;
       if (handle === 'rot') {
-        isRotating = true;
       } else if (handle) {
         isResizing = true;
         activeHandle = handle;
@@ -477,7 +475,6 @@ export class SignatureManager {
         window.removeEventListener('mouseup', onMouseUp);
         isMoving = false;
         isResizing = false;
-        isRotating = false;
 
         // Update stored signature geometry
         const activeDoc = this.store.getState().documents.find((d) => d.id === this.store.getState().activeDocId);

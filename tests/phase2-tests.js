@@ -10,8 +10,6 @@
 
 const { app, BrowserWindow } = require('electron');
 const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
-const fs = require('fs');
-const path = require('path');
 
 app.whenReady().then(async () => {
   const win = new BrowserWindow({
@@ -24,7 +22,7 @@ app.whenReady().then(async () => {
     }
   });
 
-  win.webContents.on('console-message', (e, lvl, msg) => {
+  win.webContents.on('console-message', (_e, _lvl, _msg) => {
     // console.log('[Renderer]', msg);
   });
 

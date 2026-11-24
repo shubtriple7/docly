@@ -10,11 +10,9 @@
  */
 
 const { app, BrowserWindow } = require('electron');
-const path = require('path');
 const fs = require('fs');
 
 const darkPdfPath = 'C:/Users/gamin/Downloads/Computer_Networks_5Marks_SimpleEnglish_DarkMode.pdf';
-const serifPdfPath = 'C:/Users/gamin/Downloads/Computer Networks Revision Notes for Repeated Questions.pdf';
 
 app.whenReady().then(async () => {
   const win = new BrowserWindow({

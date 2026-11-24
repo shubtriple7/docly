@@ -81,7 +81,7 @@ export class SpreadsheetGrid {
 
   bindEvents() {
     const formulaInput = this.container.querySelector('#sheet-formula-input');
-    const activeLabel = this.container.querySelector('#sheet-active-cell');
+
 
     this.container.querySelectorAll('.sheet-cell').forEach((cell) => {
       cell.addEventListener('focus', () => {
@@ -300,7 +300,7 @@ export class SpreadsheetGrid {
         return isNaN(num) ? 0 : num;
       });
       const sanitized = resolved.replace(/[^0-9+\-*/().% ]/g, '');
-      // eslint-disable-next-line no-new-func
+
       return Function(`"use strict"; return (${sanitized})`)();
     } catch {
       return '#VALUE!';
@@ -348,7 +348,7 @@ export class SpreadsheetGrid {
         const val = this.data[match] ? this.data[match].value : '';
         return !isNaN(parseFloat(val)) ? parseFloat(val) : JSON.stringify(String(val));
       });
-      // eslint-disable-next-line no-new-func
+
       return Function(`"use strict"; return Boolean(${resolved})`)();
     } catch {
       return false;

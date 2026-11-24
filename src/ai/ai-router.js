@@ -12,10 +12,9 @@
  * 7. Background embedding indexing & caching per document fingerprint.
  */
 
-import { OllamaClient, globalOllamaClient } from './ollama-client.js';
+import { globalOllamaClient } from './ollama-client.js';
 import { DocumentIndexer } from './document-indexer.js';
 import { FloatingSelectionMenu } from './floating-menu.js';
-import { globalStudyStore } from '../core/study-store.js';
 
 export class AiRouter {
   constructor(eventBus) {
@@ -126,7 +125,7 @@ export class AiRouter {
   async pullModel(modelName, onProgress = null) {
     try {
       this.currentAbortController = new AbortController();
-      const res = await this.ollama.pull({
+      await this.ollama.pull({
         model: modelName,
         signal: this.currentAbortController.signal,
         onProgress

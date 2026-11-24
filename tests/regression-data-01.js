@@ -13,7 +13,7 @@ app.whenReady().then(async () => {
  p.addPage().drawText('Save fixture');
  await d.openFileFromBytes('save fixture.pdf',await p.save());
  let bytes, dialogs=0, messages=[];
- window.electronAPI={saveFileDialog:async()=>{dialogs++;return 'selected.pdf'},saveFileBytes:async(_path,data)=>{bytes=data;return {success:true}}};
+ window.electronAPI={saveFileDialog:async()=>{dialogs++;return 'selected.pdf';},saveFileBytes:async(_path,data)=>{bytes=data;return {success:true};}};
  d.toasts.show=(text,kind)=>messages.push([text,kind]);
  await d.commands.get('file.save').run();
  return {dialogs,pages:bytes?(await PDFLib.PDFDocument.load(bytes)).getPageCount():0, success:messages.some(([,kind])=>kind==='success')};

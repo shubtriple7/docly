@@ -20,7 +20,7 @@ export class OcrEngine {
   /**
    * Check if loaded PDF has pages with 0 text content (scanned document)
    */
-  async checkDocumentForScans(pdfDoc, pageWrapMap) {
+  async checkDocumentForScans(pdfDoc, _pageWrapMap) {
     if (!pdfDoc) return false;
     try {
       let emptyPages = 0;
@@ -177,7 +177,7 @@ export class OcrEngine {
     }
   }
 
-  showProgressModal(totalCount) {
+  showProgressModal(_totalCount) {
     this.closeProgressModal();
 
     const overlay = document.createElement('div');

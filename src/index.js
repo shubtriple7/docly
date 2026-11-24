@@ -198,10 +198,30 @@ export class DoclyApp {
       name: 'Save Document',
       category: 'File',
       shortcut: 'ctrl+s',
-      run: () => {
+      run: async () => {
         const active = this.getActiveDocument();
-        if (active) {
+        if (!active || active.type !== 'pdf' || !active.pdfBytes) {
+          this.toasts.show('Save is available for open PDF documents.', 'warning');
+          return;
+        }
+        try {
+          const api = window.electronAPI;
+          if (!api?.saveFileDialog || !api.saveFileBytes) {
+            const bytes = await this.exporter.exportPdf();
+            if (bytes) this.toasts.show('PDF download started.', 'info');
+            return;
+          }
+          const target = await api.saveFileDialog(active.title);
+          if (!target || this.getActiveDocument() !== active) return;
+          const bytes = await this.exporter.exportPdf(null, { download: false });
+          if (!bytes) return;
+          const result = await api.saveFileBytes(target, bytes);
+          if (!result.success) throw new Error(result.error || 'Could not write the PDF');
+          active.filePath = target;
+          active.isModified = false;
           this.toasts.show(`Saved ${active.title}`, 'success');
+        } catch (error) {
+          this.toasts.show(`Save failed: ${error.message}`, 'error');
         }
       }
     });

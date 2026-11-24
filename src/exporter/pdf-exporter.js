@@ -34,7 +34,7 @@ export class PdfExporter {
     return new Uint8Array(buf);
   }
 
-  async exportPdf(outputFileName = null) {
+  async exportPdf(outputFileName = null, options = {}) {
     const activeDoc = this.store.getState().documents.find(
       (d) => d.id === this.store.getState().activeDocId
     );
@@ -42,7 +42,7 @@ export class PdfExporter {
       throw new Error('No active PDF document loaded to export.');
     }
     const name = outputFileName || activeDoc.title || 'exported_document.pdf';
-    return this.exportDocument(activeDoc.pdfBytes, activeDoc.edits || {}, name);
+    return this.exportDocument(activeDoc.pdfBytes, activeDoc.edits || {}, name, options);
   }
 
   async exportDocument(pdfBytes, editsMap, outputFileName = 'edited_document.pdf', options = {}) {
@@ -287,6 +287,7 @@ export class PdfExporter {
     }
 
     const exportedBytes = await pdfDoc.save();
+    if (options.download === false) return exportedBytes;
 
     // Trigger download in browser / electron
     const blob = new Blob([exportedBytes], { type: 'application/pdf' });

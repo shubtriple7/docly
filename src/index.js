@@ -271,7 +271,10 @@ export class DoclyApp {
           active.filePath = target;
           active.isModified = false;
           this.hub.recordRecent(active);
-          this.toasts.show(`Saved ${active.title}`, 'success');
+          const message = result.backupPath
+            ? `Saved ${active.title}. Previous copy: ${result.backupPath}`
+            : `Saved ${active.title}`;
+          this.toasts.show(message, 'success');
         } catch (error) {
           this.toasts.show(`Save failed: ${error.message}`, 'error');
         }

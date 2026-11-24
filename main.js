@@ -398,10 +398,18 @@ ipcMain.handle('file:save-bytes', async (event, payload) => {
     if (!(bytes instanceof Uint8Array) || bytes.byteLength > MAX_DOCUMENT_BYTES) {
       throw new Error('Unsupported document data or size');
     }
+    const existing = fs.lstatSync(filePath, { throwIfNoEntry: false });
+    let backupPath = null;
+    if (existing) {
+      if (!existing.isFile()) throw new Error('Choose a regular file as the save destination');
+      const extension = path.extname(filePath);
+      backupPath = path.join(path.dirname(filePath), '.docly-backup-' + randomUUID() + extension);
+      atomicWrite(backupPath, readDocument(filePath));
+    }
     atomicWrite(filePath, bytes);
     saveGrants.delete(filePath);
     authorizeRead(filePath);
-    return { success: true };
+    return { success: true, ...(backupPath ? { backupPath } : {}) };
   } catch (err) {
     return { success: false, error: err.message };
   }

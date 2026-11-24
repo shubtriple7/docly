@@ -1,3 +1,4 @@
+const { fixtureBytes } = require('./pdf-fixtures');
 /**
  * Docly Contract & Feature Verification Gate
  * Validates:
@@ -10,9 +11,7 @@
  */
 
 const { app, BrowserWindow } = require('electron');
-const fs = require('fs');
 
-const darkPdfPath = 'C:/Users/gamin/Downloads/Computer_Networks_5Marks_SimpleEnglish_DarkMode.pdf';
 
 app.whenReady().then(async () => {
   const win = new BrowserWindow({
@@ -36,7 +35,7 @@ app.whenReady().then(async () => {
     console.log(`${mark}: ${name} ${details ? `(${details})` : ''}`);
   }
 
-  await win.loadURL('http://localhost:3000');
+  await win.loadURL(process.env.DOCLY_TEST_ORIGIN || 'http://127.0.0.1:3000');
   await new Promise((r) => setTimeout(r, 1200));
 
   try {
@@ -217,7 +216,7 @@ app.whenReady().then(async () => {
     // -----------------------------------------------------------------
     // TEST 5: PDF In-Place Edit & Page Operations
     // -----------------------------------------------------------------
-    const darkBytes = Array.from(fs.readFileSync(darkPdfPath));
+    const darkBytes = Array.from(await fixtureBytes('dark'));
     const pdfTest = await win.webContents.executeJavaScript(`
       (async () => {
         const bytes = new Uint8Array(${JSON.stringify(darkBytes)});

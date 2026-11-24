@@ -1,3 +1,4 @@
+const { fixtureBytes } = require('./pdf-fixtures');
 /**
  * Docly Hi-DPI & Text Sharpness Acceptance Test Suite
  * Complete verification of:
@@ -17,7 +18,7 @@ const fs = require('fs');
 const path = require('path');
 const { Buffer } = require('buffer');
 
-const artifactDir = 'C:/Users/gamin/.gemini/antigravity/brain/a0b2104f-3f55-4459-8b55-9725d8437c15';
+const artifactDir = process.env.DOCLY_TEST_ARTIFACTS || require('node:os').tmpdir();
 
 app.whenReady().then(async () => {
   const win = new BrowserWindow({
@@ -41,16 +42,14 @@ app.whenReady().then(async () => {
     console.log(`${mark}: ${name} ${details ? `(${details})` : ''}`);
   }
 
-  await win.loadURL('http://localhost:3000');
+  await win.loadURL(process.env.DOCLY_TEST_ORIGIN || 'http://127.0.0.1:3000');
 
   try {
     console.log('\n======================================================');
     console.log('   DOCLY HI-DPI & TEXT SHARPNESS ACCEPTANCE TESTS');
     console.log('======================================================\n');
 
-    const darkPdfPath =
-      'C:/Users/gamin/Downloads/Computer_Networks_5Marks_SimpleEnglish_DarkMode.pdf';
-    const darkBytes = Array.from(fs.readFileSync(darkPdfPath));
+    const darkBytes = Array.from(await fixtureBytes('dark'));
 
     await win.webContents.executeJavaScript(`
       (async () => {

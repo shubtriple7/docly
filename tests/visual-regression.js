@@ -31,14 +31,7 @@ class VisualRegressionHarness {
     const totalPixels = size.width * size.height;
 
     if (!fs.existsSync(pngPath)) {
-      // First run: save baseline screenshot
-      fs.writeFileSync(pngPath, nativeImage.toPNG());
-      return {
-        isNew: true,
-        passed: true,
-        diffPercent: 0,
-        message: `Saved initial baseline for "${snapshotName}".`
-      };
+      return { passed: false, diffPercent: 100, message: 'Missing baseline for '+snapshotName };
     }
 
     // Load baseline image through Electron NativeImage

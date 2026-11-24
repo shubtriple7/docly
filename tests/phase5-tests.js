@@ -17,7 +17,7 @@ const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
-const ARTIFACTS_DIR = 'C:/Users/gamin/.gemini/antigravity/brain/a0b2104f-3f55-4459-8b55-9725d8437c15';
+const ARTIFACTS_DIR = process.env.DOCLY_TEST_ARTIFACTS || require('node:os').tmpdir();
 
 // ── In-Memory IPC Mock for Test Runner ──
 let memorySessionJournal = null;
@@ -80,7 +80,7 @@ app.whenReady().then(async () => {
     console.log(`${mark}: ${name} ${details ? `(${details})` : ''}`);
   }
 
-  await win.loadURL('http://localhost:3000');
+  await win.loadURL(process.env.DOCLY_TEST_ORIGIN || 'http://127.0.0.1:3000');
 
   // Wait until window.docly is initialized
   for (let i = 0; i < 50; i++) {

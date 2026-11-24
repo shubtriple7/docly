@@ -118,7 +118,12 @@ export class OllamaClient {
 
   async pull({ model, signal = null, onProgress = null }) {
     const response = await this.request('/api/pull', { name: model, stream: true }, signal, 15 * 60 * 1000);
-    for await (const record of jsonLines(response.body)) onProgress?.(record);
+    let completed = false;
+    for await (const record of jsonLines(response.body)) {
+      if (record.status === 'success') completed = true;
+      onProgress?.(record);
+    }
+    if (!completed) throw new Error('Ollama ended the download before confirming success.');
     return { success: true, model };
   }
 }

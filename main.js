@@ -431,20 +431,13 @@ const getStudyStorePaths = () => {
 
 ipcMain.handle('store:get-study-data', async () => {
   const { storePath, backupPath } = getStudyStorePaths();
-  try {
-    if (fs.existsSync(storePath)) {
-      const raw = fs.readFileSync(storePath, 'utf-8');
-      return JSON.parse(raw);
-    }
-  } catch (err) {
-    console.warn('Primary study store unreadable, attempting backup recovery:', err);
+  for (const filename of [storePath, backupPath]) {
     try {
-      if (fs.existsSync(backupPath)) {
-        const raw = fs.readFileSync(backupPath, 'utf-8');
-        return JSON.parse(raw);
+      return JSON.parse(fs.readFileSync(filename, 'utf8'));
+    } catch (error) {
+      if (error.code !== 'ENOENT') {
+        console.warn('Study store unreadable:', path.basename(filename), error.message);
       }
-    } catch (bakErr) {
-      console.warn('Backup study store also unreadable:', bakErr);
     }
   }
   return null;

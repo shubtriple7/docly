@@ -10,6 +10,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   saveStudyData: (data) => ipcRenderer.invoke('store:save-study-data', data),
   showNotification: (options) => ipcRenderer.invoke('system:notify', options),
   getUserDataPath: () => ipcRenderer.invoke('system:get-userdata-path'),
+  getEmbeddings: (fingerprint) => ipcRenderer.invoke('store:get-embeddings', fingerprint),
+  saveEmbeddings: (fingerprint, data) => ipcRenderer.invoke('store:save-embeddings', { fingerprint, data }),
+  startOllamaService: () => ipcRenderer.invoke('ollama:start-service'),
   onFileOpened: (callback) => ipcRenderer.on('app:open-file', (event, data) => callback(data)),
   onTriggerAction: (callback) => ipcRenderer.on('app:trigger-action', (event, action) => callback(action))
 });

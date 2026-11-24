@@ -6,6 +6,7 @@
  */
 
 import { showInputModal } from '../ui/input-modal.js';
+import { normalizePdfLink } from './pdf-link.js';
 
 export class AnnotationManager {
   constructor(store, eventBus, toasts) {
@@ -539,6 +540,11 @@ export class AnnotationManager {
   }
 
   addLink(url = 'https://example.com') {
+    url = normalizePdfLink(url);
+    if (!url) {
+      this.toasts?.show('Enter an HTTP or HTTPS link without credentials.', 'warning');
+      return;
+    }
     const target = this.getActivePageOverlay();
     if (!target) return;
 
@@ -549,7 +555,9 @@ export class AnnotationManager {
     const link = document.createElement('a');
     link.className = 'annot-item annot-link';
     link.href = url;
-    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.addEventListener('click', (event) => event.preventDefault());
+    link.title = 'Opens in a PDF viewer after export';
     link.style.position = 'absolute';
     link.style.left = `${left}px`;
     link.style.top = `${top}px`;

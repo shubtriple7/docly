@@ -81,9 +81,10 @@ export class ToastManager {
     toast.innerHTML = `
       <span>${icons[type] || icons.info}</span>
       <span style="flex: 1;">${escapeHtml(message)}</span>
-      <button style="color: rgba(255,255,255,0.7); font-size: 16px; line-height: 1; padding: 2px;" onclick="this.parentElement.remove()">×</button>
+      <button style="color: rgba(255,255,255,0.7); font-size: 16px; line-height: 1; padding: 2px;" aria-label="Dismiss notification">×</button>
     `;
 
+    toast.querySelector('button').addEventListener('click', () => toast.remove());
     this.container.appendChild(toast);
 
     // Animate in

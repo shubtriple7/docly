@@ -213,15 +213,21 @@ export class SessionManager {
         padding: 5px 0;
         border-bottom: 1px solid rgba(255,255,255,0.05);
       `;
-      item.innerHTML = `
-        <div style="display: flex; align-items: center; gap: 8px;">
-          <span style="font-size: 10px; font-weight: 700; background: var(--accent-doc); color: #fff; padding: 2px 5px; border-radius: 3px; text-transform: uppercase;">${d.type}</span>
-          <span style="font-weight: 500;">${d.title}</span>
-        </div>
-        <span style="font-size: 11px; color: ${d.isModified ? '#ff9800' : '#888'};">
-          ${d.isModified ? 'Unsaved edits' : 'Saved'} • Zoom ${d.zoomLevel}%
-        </span>
-      `;
+      const label = document.createElement('div');
+      label.style.cssText = 'display: flex; align-items: center; gap: 8px;';
+      const type = document.createElement('span');
+      type.style.cssText = 'font-size: 10px; font-weight: 700; background: var(--accent-doc); color: #fff; padding: 2px 5px; border-radius: 3px; text-transform: uppercase;';
+      type.textContent = d.type;
+      const title = document.createElement('span');
+      title.style.fontWeight = '500';
+      title.textContent = d.title;
+      label.append(type, title);
+
+      const status = document.createElement('span');
+      status.style.fontSize = '11px';
+      status.style.color = d.isModified ? '#ff9800' : '#888';
+      status.textContent = `${d.isModified ? 'Unsaved edits' : 'Saved'} • Zoom ${d.zoomLevel}%`;
+      item.append(label, status);
       listEl.appendChild(item);
     });
 

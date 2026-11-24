@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-11-24 - Fix Document Opening, File Dialog Picker & Drag-and-Drop
+### Fixed
+- **File Input Picker Activation**: Bound `change` listener to `#hidden-file-input` so selecting any file from the OS file dialog immediately parses and opens the file in a new tab.
+- **Start Hub "Open local file" Button**: Bound click listener on `#hub-open-file-btn` to trigger the native file dialog prompt.
+- **Drag-and-Drop Across Entire Main Page**: Bound drag events (`dragover`, `dragenter`, `dragleave`, `drop`) on `#hub-view` as well as `#hub-drop-zone` and the global `window`, preventing Chromium default file navigation and adding active visual feedback (`.hub-drop-zone.drag-active`).
+- **File Menu Overlay**: Added `#btn-file-tab-open` ("Open Document...") inside the ONLYOFFICE File drawer, wired to trigger the file dialog.
+- **Native OS File Opening (Double-Click / "Open with...")**: Connected `window.electronAPI.onFileOpened` IPC listener in the renderer (`src/index.js`) to load files received from CLI arguments or system shell associations.
+- **Recent Files Table**: Corrected method call from `electronAPI.readFile` to `electronAPI.readFileBytes`, allowing recent files to be read from disk with dynamic sample fallback.
+- **File Path Tracking**: Added `filePath` preservation on document tabs for seamless session persistence and autosave.
+
+### Added
+- Automated Test Suite: `tests/open-and-drag-drop-tests.js` verifying 9 acceptance gates covering file picker, drop zones, main page drops, window drops, hub buttons, drawer buttons, IPC events, and recent files table.
+
+
 ## [1.0.0] - 2026-11-24 - Phase 5: Polish, Sessions, Fuzzy Command Palette, 4 Themes, Windows Packaging & Release Shipping
 ### Added
 - Crash-Safe Sessions & Auto-Recovery (`src/core/session-manager.js`, `main.js`, `preload.js`):

@@ -161,7 +161,7 @@
           <div class="hub-drop-zone" id="hub-drop-zone">
             <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#888" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
             <p>Drag and drop any DOCX, XLSX, PPTX, or PDF file here to open</p>
-            <button class="btn-subtle" onclick="document.getElementById('hidden-file-input').click()">Browse computer...</button>
+            <button class="btn-subtle" id="hub-browse-computer-btn">Browse computer...</button>
           </div>
         </section>
       </main>
@@ -851,6 +851,7 @@
           <span>Back to document</span>
         </button>
         <div class="file-menu-items">
+          <button class="file-menu-item" id="btn-file-tab-open">Open Document...</button>
           <button class="file-menu-item active" id="btn-file-tab-saveas" data-file-tab="saveas">Save As / Export</button>
           <button class="file-menu-item" id="btn-file-tab-info" data-file-tab="info">Document Info</button>
           <button class="file-menu-item" id="btn-file-tab-print" data-file-tab="print">Print</button>

@@ -682,6 +682,14 @@ body[data-app-view="editor"] #editor-view {
   align-items: center;
   gap: 8px;
   color: #8c919d;
+  transition: all 0.2s ease;
+}
+
+.hub-drop-zone.drag-active {
+  border-color: var(--accent-doc, #446995) !important;
+  background: rgba(68, 105, 149, 0.16) !important;
+  color: #ffffff !important;
+  transform: scale(1.01);
 }
 
 .btn-subtle {

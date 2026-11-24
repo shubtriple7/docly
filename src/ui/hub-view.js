@@ -1,6 +1,7 @@
 /**
  * Docly Hub View
- * The ONLYOFFICE Desktop Start Hub with Recent Files table, search filter and quick creation cards.
+ * The ONLYOFFICE Desktop Start Hub with Recent Files table, search filter,
+ * drag-and-drop file opening, and quick creation cards.
  */
 
 export class HubView {
@@ -32,6 +33,7 @@ export class HubView {
 
   init() {
     this.bindCreateCards();
+    this.bindOpenButton();
     this.renderRecentTable();
     this.bindSearchFilter();
     this.bindDragDrop();
@@ -45,6 +47,16 @@ export class HubView {
         this.eventBus.emit('view:changed', 'editor');
       });
     });
+  }
+
+  bindOpenButton() {
+    const openBtn = document.getElementById('hub-open-file-btn');
+    if (openBtn) {
+      openBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        this.eventBus.emit('file:open-prompt');
+      });
+    }
   }
 
   renderRecentTable(filter = '') {
@@ -103,29 +115,73 @@ export class HubView {
 
   bindDragDrop() {
     const dropZone = document.getElementById('hub-drop-zone');
-    if (!dropZone) return;
+    const hubView = document.getElementById('hub-view');
 
-    dropZone.addEventListener('dragover', (e) => {
-      e.preventDefault();
-      dropZone.style.borderColor = '#2563eb';
-      dropZone.style.background = 'rgba(37, 99, 235, 0.08)';
-    });
-
-    dropZone.addEventListener('dragleave', () => {
-      dropZone.style.borderColor = 'rgba(255, 255, 255, 0.14)';
-      dropZone.style.background = 'transparent';
-    });
-
-    dropZone.addEventListener('drop', (e) => {
-      e.preventDefault();
-      dropZone.style.borderColor = 'rgba(255, 255, 255, 0.14)';
-      dropZone.style.background = 'transparent';
-
-      const files = e.dataTransfer.files;
-      if (files && files.length > 0) {
-        this.eventBus.emit('file:dropped', files[0]);
+    const setDragState = (active) => {
+      if (dropZone) {
+        if (active) {
+          dropZone.classList.add('drag-active');
+        } else {
+          dropZone.classList.remove('drag-active');
+        }
       }
-    });
+    };
+
+    // 1. Drop zone handlers
+    if (dropZone) {
+      dropZone.addEventListener('dragenter', (e) => {
+        e.preventDefault();
+        setDragState(true);
+      });
+
+      dropZone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+        setDragState(true);
+      });
+
+      dropZone.addEventListener('dragleave', (e) => {
+        e.preventDefault();
+        setDragState(false);
+      });
+
+      dropZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setDragState(false);
+
+        const files = e.dataTransfer.files;
+        if (files && files.length > 0) {
+          this.eventBus.emit('file:dropped', files[0]);
+        }
+      });
+    }
+
+    // 2. Hub view entire main page handlers
+    if (hubView) {
+      hubView.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+        setDragState(true);
+      });
+
+      hubView.addEventListener('dragleave', (e) => {
+        if (e.relatedTarget === null || !hubView.contains(e.relatedTarget)) {
+          setDragState(false);
+        }
+      });
+
+      hubView.addEventListener('drop', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setDragState(false);
+
+        const files = e.dataTransfer.files;
+        if (files && files.length > 0) {
+          this.eventBus.emit('file:dropped', files[0]);
+        }
+      });
+    }
   }
 }
 

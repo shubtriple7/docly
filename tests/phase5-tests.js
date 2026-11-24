@@ -369,12 +369,12 @@ app.whenReady().then(async () => {
     const winConfig = b.win || {};
     const hasNsis = (winConfig.target || []).some(t => t === 'nsis' || t.target === 'nsis');
     const hasPortable = (winConfig.target || []).some(t => t === 'portable' || t.target === 'portable');
-    const hasAssociations = (winConfig.fileAssociations || []).length >= 4;
+    const hasAssociations = (winConfig.fileAssociations || []).map((entry) => entry.ext).join(',') === 'pdf';
     const hasIcons = fs.existsSync(path.join(__dirname, '../assets/docly_icon.ico')) && fs.existsSync(path.join(__dirname, '../assets/docly_icon.png'));
 
     const gate7Passed = hasNsis && hasPortable && hasAssociations && hasIcons;
     report('7. Windows Packaging & Installer Configuration (NSIS, Portable, File Associations & Icons)', gate7Passed,
-      `nsis=${hasNsis}, portable=${hasPortable}, associations=${(winConfig.fileAssociations || []).length}/4, icons=${hasIcons}`);
+      `nsis=${hasNsis}, portable=${hasPortable}, associations=${(winConfig.fileAssociations || []).length}/1, icons=${hasIcons}`);
 
     // ─────────────────────────────────────────────────────────────────
     // GATE 8: CLOUD SYNC ARCHITECTURE SPECIFICATION

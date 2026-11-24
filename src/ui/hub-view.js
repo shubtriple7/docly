@@ -67,7 +67,7 @@ export class HubView {
     const filtered = this.recentFiles.filter((f) => f.name.toLowerCase().includes(q));
 
     if (filtered.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: #888; padding: 24px;">No files found matching "${escapeHtml(filter)}"</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: #888; padding: 24px;">${filter ? `No files match "${escapeHtml(filter)}"` : 'No recent files yet'}</td></tr>`;
       return;
     }
 

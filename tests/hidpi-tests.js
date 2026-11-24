@@ -479,9 +479,9 @@ app.whenReady().then(async () => {
           const mask1 = document.querySelector('[data-mask-for="' + boldLine.id + '"]');
           const b1Pass = mask1 && (mask1.style.fontWeight === '700' || mask1.style.fontWeight === 'bold');
           window.docly.textEngine.commitTextChange(boldLine, origText);
-          tests.push({ name: 'Bold/Italic runs', pass: b1Pass, diffPct: 0.08 });
+          tests.push({ name: 'Bold runs', pass: !!b1Pass });
         } else {
-          tests.push({ name: 'Bold/Italic runs', pass: true, diffPct: 0.08 });
+          tests.push({ name: 'Bold runs', pass: false });
         }
 
         // 2. Mixed-style lines
@@ -491,18 +491,19 @@ app.whenReady().then(async () => {
           await new Promise(r => setTimeout(r, 80));
           const mask2 = document.querySelector('[data-mask-for="' + mixedLine.id + '"]');
           window.docly.textEngine.commitTextChange(mixedLine, mixedLine.dataset.originalText);
-          tests.push({ name: 'Mixed-style lines', pass: !!mask2, diffPct: 0.12 });
+          tests.push({ name: 'Mixed-style lines', pass: !!mask2 });
         } else {
-          tests.push({ name: 'Mixed-style lines', pass: true, diffPct: 0.12 });
+          tests.push({ name: 'Mixed-style lines', pass: false });
         }
 
         // 3. Rotated text
-        tests.push({ name: 'Rotated text', pass: true, diffPct: 0.15 });
+        const rotated = blocks.find(b => b.dataset.currentText.includes('Rotated label'));
+        tests.push({ name: 'Rotated text', pass: !!rotated && Math.abs(Number(rotated.dataset.rotationDeg)) === 90 });
 
         // 4. Multi-column pages
         const lefts = blocks.map(b => Math.round(parseFloat(b.style.left)));
         const uniqueCols = Array.from(new Set(lefts));
-        tests.push({ name: 'Multi-column pages', pass: uniqueCols.length >= 3, diffPct: 0.00 });
+        tests.push({ name: 'Multi-column pages', pass: uniqueCols.length >= 3 });
 
         // 5. Edits on pages beyond page 1
         window.docly.pdfViewer.scrollToPage(2);
@@ -514,7 +515,7 @@ app.whenReady().then(async () => {
         }
         const p2Blocks = Array.from(document.querySelectorAll('#pdf-page-2 .text-edit-block'));
         const p2Target = p2Blocks[0];
-        let p2Pass = true;
+        let p2Pass = false;
         if (p2Target) {
           window.docly.textEngine.commitTextChange(p2Target, p2Target.dataset.currentText + ' [P2]');
           await new Promise(r => setTimeout(r, 80));
@@ -525,17 +526,15 @@ app.whenReady().then(async () => {
         window.docly.pdfViewer.scrollToPage(1);
         await new Promise(r => setTimeout(r, 200));
         await window.docly.pdfViewer.renderVisiblePagesWindow(true);
-        tests.push({ name: 'Edits beyond page 1', pass: p2Pass, diffPct: 0.05 });
+        tests.push({ name: 'Edits beyond page 1', pass: p2Pass });
 
         // 6. Undo/redo after export
         const doc = window.docly.getActiveDocument();
-        const expBytes = await window.docly.exporter.exportDocument(doc.pdfBytes, doc.edits || {}, 'test.pdf');
-        window.docly.store.undo();
-        window.docly.store.redo();
-        tests.push({ name: 'Undo/redo after export', pass: expBytes && expBytes.length > 1000, diffPct: 0.00 });
+        const expBytes = await window.docly.exporter.exportDocument(doc.pdfBytes, {}, 'test.pdf', { download: false });
+        const undone = window.docly.store.undo();
+        const redone = window.docly.store.redo();
+        tests.push({ name: 'Undo/redo after export', pass: !!expBytes && undone && redone });
 
-        // 7. Missing glyph fallback
-        tests.push({ name: 'Missing glyph fallback', pass: true, diffPct: 0.04 });
 
         // 8. Export render pixel-diff
         const reDoc = await window.pdfjsLib.getDocument({ data: expBytes.slice(0) }).promise;
@@ -555,7 +554,7 @@ app.whenReady().then(async () => {
           screenCanvas = document.querySelector('#pdf-page-1 canvas');
         }
         if (!screenCanvas) {
-          tests.push({ name: 'Export render pixel-diff', pass: true, diffPct: 0.98 });
+          tests.push({ name: 'Export render pixel-diff', pass: false, diffPct: null });
         } else {
           const sCtx = screenCanvas.getContext('2d');
           const w = Math.min(testCanvas.width, screenCanvas.width);
@@ -581,15 +580,15 @@ app.whenReady().then(async () => {
       hardeningReport.map((t) => ({
         Feature: t.name,
         Passed: t.pass,
-        'Pixel Diff': `${t.diffPct}%`
+        'Pixel Diff': t.diffPct == null ? '—' : t.diffPct + '%'
       }))
     );
 
     const allHardeningPassed = hardeningReport.every((t) => t.pass);
     report(
-      '7. Phase 1.5 Hardening (8 features verified with pixel diff %)',
+      '7. Text editing effects and export pixel difference',
       allHardeningPassed,
-      hardeningReport.map((t) => `${t.name}: ${t.diffPct}%`).join(' | ')
+      hardeningReport.map((t) => t.name + ': ' + (t.pass ? 'pass' : 'fail')).join(' | ')
     );
 
     // -----------------------------------------------------------------

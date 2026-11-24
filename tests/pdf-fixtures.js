@@ -1,6 +1,6 @@
 const path = require('node:path');
 const fs = require('node:fs');
-const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
+const { PDFDocument, StandardFonts, degrees, rgb } = require('pdf-lib');
 
 const names = {
   dark: 'Computer_Networks_5Marks_SimpleEnglish_DarkMode.pdf',
@@ -28,6 +28,11 @@ async function fixtureBytes(kind) {
       text('written to get the full 5 marks', 707);
       text('UNIT 4 - TRANSPORT LAYER', 656, 16, bold);
       text('Q1. Explain the services provided by the Transport Layer. [5 Marks]', 621, 12, bold);
+      page.drawText('• Segmentation / reassembly', { x: 50, y: 590, size: 12, font: bold, color });
+      page.drawText('The transport layer groups bytes for delivery.', { x: 50, y: 571, size: 12, font: regular, color });
+      page.drawText('Sequence numbers', { x: 360, y: 540, size: 12, font: bold, color });
+      page.drawText('Flow control', { x: 362, y: 515, size: 12, font: regular, color });
+      page.drawText('Rotated label', { x: 540, y: 380, size: 12, font: regular, color, rotate: degrees(90) });
     } else if (number === 1) {
       text('Computer Networks: Revision Notes for', 780, 24, bold);
       text('Repeated Questions', 749, 24, bold);

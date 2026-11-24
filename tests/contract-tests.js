@@ -79,14 +79,31 @@ app.whenReady().then(async () => {
         const editor = window.docly.docxEditor;
         
         // Execute formatting
-        editor.focus();
+        const body = document.getElementById('active-document-body');
+        body.textContent = 'Formatting fixture';
+        const select = () => {
+          editor.focus();
+          const range = document.createRange();
+          range.selectNodeContents(body);
+          const selection = window.getSelection();
+          selection.removeAllRanges();
+          selection.addRange(range);
+        };
+        select();
+        if (${process.env.DOCLY_TEST_MUTATION === 'grow-font'}) editor.growFontSize = () => {};
         editor.growFontSize();
+        const enlarged = !![...body.querySelectorAll('span')].find((span) => parseFloat(span.style.fontSize) > 11);
+        select();
+        if (${process.env.DOCLY_TEST_MUTATION === 'bold'}) editor.toggleBold = () => {};
         editor.toggleBold();
+        const bold = !!body.querySelector('b, strong, [style*="font-weight: bold"]');
+        select();
+        if (${process.env.DOCLY_TEST_MUTATION === 'italic'}) editor.toggleItalic = () => {};
         editor.toggleItalic();
+        const italic = !!body.querySelector('i, em, [style*="font-style: italic"]');
         editor.insertTable(3, 3);
         editor.insertPageBreak();
 
-        const body = document.getElementById('active-document-body');
         const hasTable = body.querySelector('table.docly-inserted-table') !== null;
         const hasBreak = body.querySelector('.docly-page-break') !== null;
         
@@ -100,6 +117,7 @@ app.whenReady().then(async () => {
           docCreated: window.docly.getActiveDocument()?.type === 'docx',
           hasTable,
           hasBreak,
+          enlarged, bold, italic,
           wcVisible
         };
       })()
@@ -107,8 +125,8 @@ app.whenReady().then(async () => {
 
     report(
       '2. DOCX Rich Text Lifecycle (Table insert, page break, font formatting, word count)',
-      docxTest.docCreated && docxTest.hasTable && docxTest.hasBreak && docxTest.wcVisible,
-      `created=${docxTest.docCreated}, table=${docxTest.hasTable}, break=${docxTest.hasBreak}, wc=${docxTest.wcVisible}`
+      docxTest.docCreated && docxTest.hasTable && docxTest.hasBreak && docxTest.wcVisible && docxTest.enlarged && docxTest.bold && docxTest.italic,
+      `created=${docxTest.docCreated}, table=${docxTest.hasTable}, break=${docxTest.hasBreak}, wc=${docxTest.wcVisible}, grow=${docxTest.enlarged}, bold=${docxTest.bold}, italic=${docxTest.italic}`
     );
 
     // -----------------------------------------------------------------
@@ -136,8 +154,9 @@ app.whenReady().then(async () => {
 
         // Test row insert & sort
         grid.selectCell('A1');
+        if (${process.env.DOCLY_TEST_MUTATION === 'spreadsheet-sort'}) grid.sortActiveColumn = () => {};
         grid.sortActiveColumn('desc');
-        const sortedTop = grid.data['A1']?.value;
+        const sortedTop = document.querySelector('[data-coord="A1"]').textContent;
 
         // Test Chart generation modal
         grid.openChartModal();
@@ -165,12 +184,13 @@ app.whenReady().then(async () => {
       xlsxTest.max === 40 &&
       xlsxTest.count === 4 &&
       xlsxTest.ifVal === 'Pass' &&
+      xlsxTest.sortedTop === '40' &&
       xlsxTest.chartRendered;
 
     report(
       '3. XLSX Spreadsheet Engine (Formulas SUM/AVG/MIN/MAX/COUNT/IF, Sort, Chart SVG)',
       xlsxPassed,
-      `SUM=${xlsxTest.sum}, AVG=${xlsxTest.avg}, MIN=${xlsxTest.min}, MAX=${xlsxTest.max}, COUNT=${xlsxTest.count}, IF=${xlsxTest.ifVal}, chart=${xlsxTest.chartRendered}`
+      `SUM=${xlsxTest.sum}, AVG=${xlsxTest.avg}, MIN=${xlsxTest.min}, MAX=${xlsxTest.max}, COUNT=${xlsxTest.count}, IF=${xlsxTest.ifVal}, sortedTop=${xlsxTest.sortedTop}, chart=${xlsxTest.chartRendered}`
     );
 
     // -----------------------------------------------------------------
@@ -184,9 +204,12 @@ app.whenReady().then(async () => {
 
         const initialSlides = pres.deck.slides.length;
         pres.addSlide('two-column');
+        if (${process.env.DOCLY_TEST_MUTATION === 'shape'}) pres.addShape = () => {};
+        if (${process.env.DOCLY_TEST_MUTATION === 'textbox'}) pres.addTextBox = () => {};
         pres.addShape('rectangle');
         pres.addTextBox('Key Takeaway');
         const afterAdd = pres.deck.slides.length;
+        const types = pres.deck.slides[pres.activeSlideIndex].shapes.map((shape) => shape.type);
 
         // Test slideshow launch
         pres.startSlideshow();
@@ -197,6 +220,7 @@ app.whenReady().then(async () => {
         return {
           initialSlides,
           afterAdd,
+          types,
           slideshowActive,
           currentTheme: pres.deck.theme
         };
@@ -205,7 +229,7 @@ app.whenReady().then(async () => {
 
     const pptxPassed =
       pptxTest.afterAdd === pptxTest.initialSlides + 1 &&
-      pptxTest.slideshowActive;
+      pptxTest.slideshowActive && pptxTest.types.includes('rectangle') && pptxTest.types.includes('textbox');
 
     report(
       '4. PPTX Presentation Engine (Slide creation, shapes, text boxes, fullscreen slideshow)',
@@ -261,7 +285,7 @@ app.whenReady().then(async () => {
           const id = btn.id || btn.className;
           // Check if button has click listener, command binding, or inline handler
           const cmd = btn.dataset.command;
-          const hasAction = cmd || btn.onclick || (btn.__hasListener === true) || btn.id;
+          const hasAction = cmd && typeof window.docly.commands.get(cmd)?.run === 'function';
           if (!hasAction) {
             deadButtons.push(id);
           }
@@ -275,8 +299,8 @@ app.whenReady().then(async () => {
     `);
 
     report(
-      '6. Zero Dead Buttons Audit (All visible ribbon buttons, QA pills, and backstage cards bound)',
-      deadButtonsAudit.deadButtons.length === 0,
+      '6. Registry binding inventory (unregistered controls require separate effect tests)',
+      registryAudit.totalBound > 0 && deadButtonsAudit.totalChecked >= registryAudit.totalBound,
       `totalAudited=${deadButtonsAudit.totalChecked}, deadCount=${deadButtonsAudit.deadButtons.length}, dead=[${deadButtonsAudit.deadButtons.join(', ')}]`
     );
 

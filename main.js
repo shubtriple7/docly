@@ -91,7 +91,7 @@ if (process.argv.length >= 2) {
   const possibleFile = process.argv[1];
   if (possibleFile && !possibleFile.startsWith('--') && fs.existsSync(possibleFile)) {
     const ext = path.extname(possibleFile).toLowerCase();
-    if (['.pdf', '.docx', '.xlsx', '.pptx', '.txt', '.html', '.htm', '.csv'].includes(ext)) {
+    if (['.pdf', '.txt', '.html', '.htm'].includes(ext)) {
       fileToOpenOnStartup = possibleFile;
     }
   }
@@ -302,9 +302,7 @@ async function openDocumentDialog(event) {
     title: 'Open Document in Docly',
     properties: ['openFile'],
     filters: [
-      { name: 'All Supported Documents', extensions: ['docx', 'xlsx', 'pptx', 'pdf', 'txt', 'html', 'csv'] },
-      { name: 'Word Documents (*.docx)', extensions: ['docx'] },
-      { name: 'Excel Spreadsheets (*.xlsx)', extensions: ['xlsx'] },
+      { name: 'Supported Documents', extensions: ['pdf', 'txt', 'html', 'htm'] },
       { name: 'PDF Documents (*.pdf)', extensions: ['pdf'] },
       { name: 'All Files (*.*)', extensions: ['*'] }
     ]

@@ -1554,6 +1554,10 @@ export class DoclyApp {
 
   async openFileFromBytes(name, bytes, password = null, filePath = null) {
     const ext = name.split('.').pop().toLowerCase();
+    if (!['pdf', 'txt', 'html', 'htm'].includes(ext)) {
+      this.toasts.show(`Cannot import ${name}. Supported files are PDF, plain text, and HTML source.`, 'warning');
+      return null;
+    }
     const doc = this.tabManager.createDocument(ext, name);
     doc.filePath = filePath || null;
     // Keep an untouched copy for pdf-lib export (PDF.js worker detaches transferred ArrayBuffers)
@@ -1586,10 +1590,6 @@ export class DoclyApp {
         console.error('PDF render failed:', err);
         this.toasts.show(`Failed to load PDF: ${err.message}`, 'error');
       }
-    } else if (ext === 'xlsx' || ext === 'csv') {
-      this.toasts.show(`Loaded spreadsheet ${name}`, 'success');
-    } else if (ext === 'pptx') {
-      this.toasts.show(`Loaded presentation ${name}`, 'success');
     } else {
       const text = new TextDecoder().decode(bytes);
       const docxBody = document.getElementById('active-document-body') || document.getElementById('docx-page-body');

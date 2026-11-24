@@ -1,0 +1,53 @@
+# Overnight progress
+
+Branch `overnight/2026-11-26`. Rollback tag `pre-overnight` points to `183127d`. An inherited `KNOWN_ISSUES.md` edit was present when the branch was created.
+
+| Priority | Status | Commit and evidence |
+| --- | --- | --- |
+| P0 Audit fixes, mutation tests and native path handling | done | P0 fixes and evidence are recorded below. 43/43 on the first verification pass. |
+| P1 Atomic saves, crash recovery, format support and soak | in progress | Preserve the existing PDF regressions. Verify full session recovery and sustained workload separately. |
+| P2 Feature and contract completeness | todo | Current ribbon suite is included in the baseline. No additional feature work started. |
+| P3 Local AI polish and privacy | todo | Existing loopback tests are part of the baseline. |
+| P4 Original Docly pet | todo | Starts after P3. |
+| P5 Visual design and accessibility | todo | Starts after P4. |
+| P6 Release engineering and documentation | todo | Installer execution, registry changes, signing and hosted services are outside this mission's operating boundaries. |
+| P7 Stretch | todo | Starts after P0–P6 are green. |
+
+## Resume
+
+Keep test profiles, generated fixtures and logs under the ignored `dist/overnight/` directory. Start with the first incomplete priority. Run `npm run lint` and the relevant suite before a commit, then the entire suite at a priority transition. Check `docs/overnight/DECISIONS.md` for operating boundaries.
+
+## P0 checkpoints
+
+- `8606f55` moved test and diagnostic fixtures out of host profile paths and corrected the Ollama inventory gate. The path scan failed on 13 files before the fix. It passed afterward. The full run before correcting the AI gate failed 40/41 because it expected three installed models on an empty daemon. The corrected gate exercises the empty state, a real client pull, model refresh and both stream chunks.
+- `722ba6e` limits PDF annotation links to HTTP(S). The test observed two unsupported annotations before the fix and only the permitted URL in both the editor and emitted PDF afterward.
+- `8a4a329` makes a failed model pull report failure. The 503 fixture previously changed the installed list and selected model. The regression now verifies both stay intact and that no success progress is reported.
+- `574fd8f` keeps encrypted source bytes encrypted. The real encrypted fixture previously opened and exported decrypted bytes. The revised gate observes wrong-password feedback, a readable page with the right password, retained encryption, and an explicit export block.
+- `dist/overnight/p0-release-1.log` reports 43/43 suites passing, including the Unicode file picker, recent-file byte reload, the production file URL boundary, and the native filesystem selection-grant test. The remaining repeats are running. Lint passed, and the unpacked Windows archive passed both release content regressions.
+- The baseline soak was stopped after the renderer working set moved from 171,212 KiB to 1,199,956 KiB after 105 cycles. Every sampled tab count was zero. The sample showed stable JavaScript heap readings and substantial process growth, so the next step is to test and fix PDF worker teardown before repeating the sustained workload.
+
+## P1 checkpoints
+
+| Finding | Commit | Regression before and after |
+| --- | --- | --- |
+| PDF workers and stale canvases survived closed tabs | b14cf5b | The tab lifetime test saw both loading tasks still active, the wrong proxy on the remaining tab, and one leftover canvas. The fixed test restores the correct proxy and leaves zero canvases. Related suites passed 6/6. |
+| Missing primary study store bypassed a valid backup | b36bef6 | The read returned null before the fix and the previous journal version afterward. |
+| Native overwrite did not retain previous bytes | dce4769 | The test observed zero backups after an overwrite. It now compares the previous and replacement bytes, rejects a directory, and verifies no temporary file remains. |
+| Unedited PDF Save rewrote the file | 3dc7749 | The native save changed the generated fixture bytes. It now preserves them exactly. |
+| PDF text changes in the journal were invisible after a crash | 3422ca3 | The abrupt-exit fixture found the edit on disk but failed to observe it after relaunch. It now reads the restored edit from the rendered page. |
+| An edit after the initial journal write did not schedule autosave | 7a3763e | The delayed-edit crash fixture timed out waiting for the new text. It now sees the updated journal, kills Electron and restores the text after relaunch. |
+| Signed PDFs lacked a warning before editing | 119a6b5 | Opening a fixture containing a signature field emitted no warning before the fix. It now warns on open. Edited export still asks for confirmation and an unchanged native save copies bytes. |
+| The recovery dialog interpreted document titles as markup | cda7013 | The text-display fixture rendered an emphasis tag before the fix. It now displays the complete literal title. |
+
+- P0 full logs record 43/43, 43/43 and 44/44. The third run includes the first P1 regression.
+- The baseline soak ended after 118 cycles and about 544 seconds at 1,330,656 KiB renderer working set. The post-fix soak is in progress. Use the final JSON line from dist/overnight/soak-after-fix.log to verify completion.
+- The standalone release probe measured 211 ms to the first canvas on a generated 200-page PDF, p95 frame interval 16.8 ms, peak renderer 221,864 KiB and peak GPU 379,220 KiB. Four canvases remained after the page-jump workload and zero after close. In the hub, Chromium reported nine named buttons and 12 keyboard Tab inputs sampled 11 distinct positions.
+- The support matrix records verified PDF behavior and unavailable native Office formats. P1 cannot be called complete without Office round trips, a complete interrupted-write matrix, and coverage for every type of unsaved edit.
+
+| P1 continuation | Commit | Regression before and after |
+| --- | --- | --- |
+| Windows sharing violations were shown as raw errors | 2745672 | Real lock preserved the original, but the raw EPERM output gave no recovery action. The same fixture now sees actionable guidance. |
+| Unsaved PDF form values disappeared on recovery | 379bd31 | The dialog restored an empty field and an unmodified flag before the fix. Afterward the real AcroForm value and the modified flag survive the journal round trip. |
+| Read-only and long Unicode verification | 4998ea9 | A generated read-only original was preserved and a Unicode destination over 260 characters accepted the exact replacement bytes. |
+
+Independent Windows picker, ribbon, command contract, and defensive security checks passed 8/8 suites in dist/overnight/independent-release.log. The button contract measures registered handlers and sampled effects. It is narrower than a real pass over every ribbon control.

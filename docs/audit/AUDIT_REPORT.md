@@ -253,3 +253,14 @@ The isolated Electron soak completed 358 cycles over 30 minutes. Each cycle open
 ## Unverified checks
 
 Native Explorer drops, an older-version upgrade, a clean Windows account, file associations, mixed-DPI monitors, full screen-reader coverage, component contrast, disk-full and network drives are still unverified. The production-boundary review used source evidence and ordinary document probes. Active security payloads and exploit reproductions were excluded. Live prompt-injection model behavior remains unverified.
+
+## Overnight follow-up on overnight/2026-11-26
+
+Phase A observations above describe the historical audit target. Phase B addressed the critical native filesystem IPC boundary and upgraded PDF.js. The overnight verification reran the native picker and grants test, patched PDF.js checks, renderer path policy, and ordinary literal-text cases. The full list of overnight fixes and before/after evidence is in [Overnight progress](../overnight/PROGRESS.md).
+
+- Native Windows save now retains a previous-version backup and writes the new content atomically. The locked, read-only and long Unicode path fixture preserved originals on rejected saves and successfully wrote a path longer than 260 characters.
+- A test killed Electron after a real journal update, relaunched with the same isolated profile, and restored a PDF text edit. An independent AcroForm fixture confirmed that an unsaved field value was journaled and restored into the interactive control.
+- Unedited native PDF Save preserves source bytes. Signed PDFs warn on opening, and a rewrite requires confirmation. Encrypted source bytes remain encrypted and export is blocked.
+- The independent 200-page generated fixture measured 211 ms to the first canvas and a 16.8 ms p95 frame interval. It retained four canvases at the end of the page-jump workload and zero after tab close. Peak sampled working sets were 221,864 KiB renderer and 379,220 KiB GPU.
+- Chromium reported nine named buttons and zero unnamed buttons in its hub accessibility tree. The 12 Tab inputs sampled 11 distinct positions. Full assistive technology and display scaling checks remain open.
+- Native Office round trips, disk-full verification, complete recovery of unsaved objects, signing and clean Windows verification remain open. See the [format support matrix](../support-matrix.md) and [morning report](../overnight/MORNING_REPORT.md).

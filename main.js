@@ -337,6 +337,11 @@ async function openDocumentDialog(event) {
 }
 ipcMain.handle('dialog:open-document', openDocumentDialog);
 ipcMain.handle('dialog:open-pdf', openDocumentDialog);
+ipcMain.handle('file:open-selected', (event, filePath) => {
+  requireDocumentFrame(event);
+  if (typeof filePath !== 'string' || !path.isAbsolute(filePath)) throw new Error('Invalid selected file');
+  return openedDocument(filePath);
+});
 
 ipcMain.handle('dialog:save-document', async (event, defaultName) => {
   requireDocumentFrame(event);

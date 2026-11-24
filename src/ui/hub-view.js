@@ -9,26 +9,25 @@ export class HubView {
     this.store = store;
     this.eventBus = eventBus;
     this.tabManager = tabManager;
+    try {
+      const recent = JSON.parse(localStorage.getItem('docly_recent_files') || '[]');
+      this.recentFiles = Array.isArray(recent) ? recent.filter((item) =>
+        item && typeof item.name === 'string' && typeof item.path === 'string'
+      ) : [];
+    } catch {
+      this.recentFiles = [];
+    }
+  }
+
+  recordRecent(doc) {
     this.recentFiles = [
-      {
-        name: 'Computer_Networks_5Marks_SimpleEnglish_DarkMode.pdf',
-        type: 'pdf',
-        date: 'Today, 01:30',
-        path: 'C:/Users/gamin/Downloads/Computer_Networks_5Marks_SimpleEnglish_DarkMode.pdf'
-      },
-      {
-        name: 'Annual_Financial_Budget_2026.xlsx',
-        type: 'xlsx',
-        date: 'Yesterday, 18:20',
-        path: 'Annual_Financial_Budget_2026.xlsx'
-      },
-      {
-        name: 'Engineering_Design_Sprint_Proposal.docx',
-        type: 'docx',
-        date: 'Nov 22, 2026',
-        path: 'Engineering_Design_Sprint_Proposal.docx'
-      }
-    ];
+      { name: doc.title, type: doc.type, date: new Date().toLocaleString(), path: doc.filePath },
+      ...this.recentFiles.filter((item) => item.path !== doc.filePath)
+    ].slice(0, 50);
+    try {
+      localStorage.setItem('docly_recent_files', JSON.stringify(this.recentFiles));
+    } catch {}
+    this.renderRecentTable();
   }
 
   init() {

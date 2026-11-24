@@ -1,8 +1,17 @@
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 const api = {
   isElectron: true,
   openFileDialog: () => ipcRenderer.invoke('dialog:open-document'),
+  openDroppedFile: (file) => {
+    let filePath;
+    try {
+      filePath = webUtils.getPathForFile(file);
+    } catch {
+      return null;
+    }
+    return filePath ? ipcRenderer.invoke('file:open-selected', filePath) : null;
+  },
   saveFileDialog: (defaultName) => ipcRenderer.invoke('dialog:save-document', defaultName),
   saveFileBytes: (filePath, uint8Array) => ipcRenderer.invoke('file:save-bytes', { filePath, bytes: new Uint8Array(uint8Array) }),
   readFileBytes: (filePath) => ipcRenderer.invoke('file:read-bytes', filePath),

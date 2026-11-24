@@ -131,7 +131,13 @@ export class SessionManager {
 
   getSessionSnapshot(crashed = true) {
     const state = this.store.getState();
+    let snapshotBudget = window.electronAPI ? 4 * 1024 * 1024 : 256 * 1024;
     const documents = (state.documents || []).map((doc) => {
+      let pdfSnapshot = null;
+      if (doc.type === 'pdf' && !doc.filePath && doc.pdfBytes?.byteLength <= snapshotBudget) {
+        snapshotBudget -= doc.pdfBytes.byteLength;
+        pdfSnapshot = doc.pdfBytes.toBase64();
+      }
       let scrollY = 0;
       const vp = document.getElementById('paper-viewport') || document.querySelector('.editor-scroll-container');
       if (vp && doc.id === state.activeDocId) {
@@ -142,6 +148,7 @@ export class SessionManager {
         type: doc.type,
         title: doc.title,
         filePath: doc.filePath || null,
+        pdfSnapshot,
         fingerprint: doc.fingerprint || null,
         scrollPos: scrollY || doc.scrollPos || 0,
         zoomLevel: doc.zoomLevel || state.zoomLevel || 100,
@@ -243,43 +250,41 @@ export class SessionManager {
     if (!session || !Array.isArray(session.documents)) return;
 
     let restoredCount = 0;
-    for (const docData of session.documents) {
-      let createdDoc = null;
-      if (docData.filePath && window.electronAPI && window.electronAPI.readFileBytes) {
-        try {
-          const res = await window.electronAPI.readFileBytes(docData.filePath);
-          if (res && res.bytes) {
-            const ext = docData.filePath.split('.').pop().toLowerCase();
-            createdDoc = this.tabManager.createDocument(ext, docData.title, docData.content);
-            createdDoc.filePath = docData.filePath;
-            createdDoc.pdfData = new Uint8Array(res.bytes);
-          }
-        } catch {}
-      }
-
-      if (!createdDoc) {
-        createdDoc = this.tabManager.createDocument(docData.type, docData.title, docData.content);
-      }
-
-      if (createdDoc) {
-        createdDoc.scrollPos = docData.scrollPos || 0;
-        createdDoc.zoomLevel = docData.zoomLevel || 100;
-        createdDoc.isModified = Boolean(docData.isModified);
-        createdDoc.edits = docData.edits || {};
+    let failures = 0;
+    const source = [...session.documents].sort((a, b) =>
+      Number(a.id === session.activeDocId) - Number(b.id === session.activeDocId)
+    );
+    for (const docData of source) {
+      try {
+        let doc;
+        if (docData.type === 'pdf') {
+          const file = docData.filePath ? await window.electronAPI?.readFileBytes(docData.filePath) : null;
+          const snapshot = docData.pdfSnapshot;
+          const bytes = file?.bytes ? new Uint8Array(file.bytes) :
+            typeof snapshot === 'string' && snapshot.length <= 6 * 1024 * 1024
+              ? Uint8Array.fromBase64(snapshot) : null;
+          if (!bytes || !this.reopenPdf) throw new Error('Original PDF is unavailable');
+          doc = await this.reopenPdf(docData, bytes);
+          if (!doc) throw new Error('PDF could not be restored');
+        } else {
+          doc = this.tabManager.createDocument(docData.type, docData.title, docData.content);
+          doc.edits = docData.edits || {};
+        }
+        doc.scrollPos = docData.scrollPos || 0;
+        doc.zoomLevel = docData.zoomLevel || 100;
+        doc.isModified = Boolean(docData.isModified);
         restoredCount++;
+      } catch (error) {
+        console.warn('Failed to recover document:', error.message);
+        failures++;
       }
     }
 
-    if (session.activeDocId) {
-      this.tabManager.switchDocument(session.activeDocId);
-    }
-
-    // Mark current session as active
-    await this.saveSession();
-
-    if (this.toasts) {
-      this.toasts.show(`Restored ${restoredCount} document tab(s) from previous session`, 'success', 3000);
-    }
+    if (!failures) await this.saveSession();
+    const notice = failures
+      ? `Restored ${restoredCount} document(s). ${failures} could not be recovered. Reopen the original files if available.`
+      : `Restored ${restoredCount} document(s) from previous session.`;
+    this.toasts?.show(notice, failures ? 'warning' : 'success', 3000);
   }
 
   async clearSession() {

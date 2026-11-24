@@ -1394,6 +1394,7 @@ export class DoclyApp {
     const shouldOpen = forceOpen !== null ? forceOpen : drawer.classList.contains('hidden');
     if (shouldOpen) {
       drawer.classList.remove('hidden');
+      this.ai.refreshOnboardingStatus();
     } else {
       drawer.classList.add('hidden');
     }

@@ -23,6 +23,8 @@ export class AiRouter {
     this.provider = 'ollama'; // Sole AI backend
     this.ollama = globalOllamaClient;
     this.indexer = new DocumentIndexer(this.ollama);
+    this.documentIndexes = new Map();
+    this.activeDocumentId = null;
     this.floatingMenu = null;
 
     // Configurable Settings
@@ -160,9 +162,18 @@ export class AiRouter {
   // CHAT WITH DOCUMENT (HYBRID RAG RETRIEVAL)
   // ──────────────────────────────────────────────────────────────────
 
-  async indexActiveDocument(pages = [], fingerprint = 'doc_active') {
-    this.docFingerprint = fingerprint;
-    return await this.indexer.indexDocument(pages, fingerprint);
+  activateDocument(documentId) {
+    if (documentId === this.activeDocumentId) return;
+    this.stop();
+    this.activeDocumentId = documentId;
+    this.indexer = this.documentIndexes.get(documentId) || new DocumentIndexer(this.ollama);
+    if (documentId != null) this.documentIndexes.set(documentId, this.indexer);
+  }
+
+  async indexActiveDocument(pages = [], fingerprint = 'doc_active', documentId = this.activeDocumentId) {
+    const indexer = documentId === this.activeDocumentId ? this.indexer : this.documentIndexes.get(documentId);
+    if (!indexer) return [];
+    return indexer.indexDocument(pages, fingerprint);
   }
 
   async ask(prompt, documentContext = '', onChunk = null) {
@@ -170,8 +181,10 @@ export class AiRouter {
     let contextPassages = documentContext;
     let relevantChunks = [];
 
-    if (this.indexer.chunks.length > 0) {
-      relevantChunks = await this.indexer.search(prompt, 3);
+    const indexer = this.indexer;
+    if (indexer.chunks.length > 0) {
+      relevantChunks = await indexer.search(prompt, 3);
+      if (indexer !== this.indexer) return 'The active document changed.';
       if (relevantChunks.length > 0) {
         contextPassages = relevantChunks
           .map((c) => `[p. ${c.pageNum}]: ${c.text}`)

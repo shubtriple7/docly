@@ -34,6 +34,17 @@ export class PdfExporter {
     return new Uint8Array(buf);
   }
 
+  async exportPdf(outputFileName = null) {
+    const activeDoc = this.store.getState().documents.find(
+      (d) => d.id === this.store.getState().activeDocId
+    );
+    if (!activeDoc || !activeDoc.pdfBytes) {
+      throw new Error('No active PDF document loaded to export.');
+    }
+    const name = outputFileName || activeDoc.title || 'exported_document.pdf';
+    return this.exportDocument(activeDoc.pdfBytes, activeDoc.edits || {}, name);
+  }
+
   async exportDocument(pdfBytes, editsMap, outputFileName = 'edited_document.pdf') {
     const PDFLib = window.PDFLib;
     if (!PDFLib) {
@@ -183,7 +194,22 @@ export class PdfExporter {
             }
           });
 
-          // Bake values permanently into appearance streams
+          // Bake values permanently into appearance streams with embedded Unicode font
+          try {
+            const fontBytes = await this.loadFontBytes('./assets/fonts/Tinos-Regular.ttf');
+            if (fontBytes) {
+              const fontkit = window.fontkit || (await import('../../vendor/fontkit.min.js'));
+              if (fontkit) pdfDoc.registerFontkit(fontkit);
+              const unicodeFont = await pdfDoc.embedFont(fontBytes);
+              form.updateFieldAppearances(unicodeFont);
+            } else {
+              form.updateFieldAppearances();
+            }
+          } catch (appErr) {
+            try {
+              form.updateFieldAppearances();
+            } catch {}
+          }
           form.flatten();
         }
       } catch (formErr) {

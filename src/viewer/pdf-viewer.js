@@ -4,6 +4,9 @@
  * dynamic zoom re-rendering, memory capping (<16384px, <64MP), and DPI change tracking.
  */
 
+import { repairCorruptedPdf } from '../pdf-editor/pdf-recovery.js';
+import { decryptPdf } from '../pdf-editor/pdf-decryptor.js';
+
 export class PdfViewer {
   constructor(store, eventBus, thumbnailDrawer, textEngine) {
     this.store = store;
@@ -316,8 +319,25 @@ export class PdfViewer {
       this.formEngine.clear();
     }
 
+    let bytesToLoad = dataOrBytes;
+    if (password) {
+      try {
+        const decrypted = decryptPdf(dataOrBytes, password);
+        bytesToLoad = decrypted.slice(0);
+        const activeDoc = this.store.getState().documents.find((d) => d.id === this.store.getState().activeDocId);
+        if (activeDoc) {
+          activeDoc.pdfBytes = decrypted.slice(0);
+        }
+      } catch (decErr) {
+        if (decErr.name === 'PasswordException' || decErr.message?.includes('password')) {
+          this.showPasswordDialog(null, 2, dataOrBytes);
+          return null;
+        }
+      }
+    }
+
     const loadingTask = window.pdfjsLib.getDocument({
-      data: dataOrBytes,
+      data: bytesToLoad.slice(0),
       password: password || undefined,
       cMapUrl: './vendor/cmaps/',
       cMapPacked: true
@@ -454,6 +474,35 @@ export class PdfViewer {
   }
 
   async attemptCorruptPdfRecovery(dataOrBytes) {
+    try {
+      const recoveryResult = repairCorruptedPdf(dataOrBytes);
+      if (recoveryResult && recoveryResult.repairedBytes) {
+        console.log(`[PdfViewer] Repaired corrupt PDF: salvaged ${recoveryResult.salvagedPages} pages, ${recoveryResult.recoveredObjects} objects.`);
+        const activeDoc = this.store.getState().documents.find((d) => d.id === this.store.getState().activeDocId);
+        if (activeDoc) {
+          activeDoc.pdfBytes = recoveryResult.repairedBytes;
+        }
+        const recoveredPdfDoc = await window.pdfjsLib.getDocument({
+          data: recoveryResult.repairedBytes,
+          cMapUrl: './vendor/cmaps/',
+          cMapPacked: true
+        }).promise;
+
+        this.pdfDoc = recoveredPdfDoc;
+        const toastEl = document.querySelector('.toast-container');
+        if (toastEl) {
+          const t = document.createElement('div');
+          t.className = 'docly-toast success';
+          t.textContent = `Damaged PDF automatically repaired: salvaged ${recoveryResult.salvagedPages} page(s).`;
+          toastEl.appendChild(t);
+          setTimeout(() => t.remove(), 4000);
+        }
+        return recoveredPdfDoc;
+      }
+    } catch (salvageErr) {
+      console.warn('[PdfViewer] Primary recovery parser failed, trying pdf-lib fallback:', salvageErr);
+    }
+
     try {
       const PDFLib = window.PDFLib || (await import('../../vendor/pdf-lib.min.js'));
       const { PDFDocument } = PDFLib;
@@ -668,11 +717,18 @@ export class PdfViewer {
   scrollToPage(pageNum) {
     const el = this.pageWrappers.get(pageNum);
     if (el) {
-      el.scrollIntoView({ behavior: 'auto', block: 'start' });
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
       this.visiblePages.clear();
       this.visiblePages.add(pageNum);
       this.virtualizePages();
       this.renderPageOnDemand(pageNum);
+
+      // Flash highlight ring for citations / navigation
+      el.style.transition = 'box-shadow 0.3s ease';
+      el.style.boxShadow = '0 0 0 4px rgba(0, 120, 215, 0.7)';
+      setTimeout(() => {
+        el.style.boxShadow = '';
+      }, 1500);
     }
   }
 

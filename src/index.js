@@ -59,6 +59,7 @@ export class DoclyApp {
     this.signatures = new SignatureManager(this.store, this.eventBus, this.toasts);
     this.pdfViewer.setFormEngine(this.formEngine);
     this.pdfViewer.setOcrEngine(this.ocrEngine);
+    this.signatures.setPdfViewer(this.pdfViewer);
     this.thumbnails.setPageManager(this.pageManager);
     this.sheetGrid = null;
   }
@@ -977,6 +978,112 @@ export class DoclyApp {
       document.getElementById('editor-right-drawer')?.classList.add('hidden');
     });
 
+    // ── AI Assistant Drawer Interactions ──
+    this.ai.bindDrawerUI(this.pdfViewer);
+
+    const submitAiPrompt = async (promptText) => {
+      if (!promptText || !promptText.trim()) return;
+      const stream = document.getElementById('ai-chat-stream');
+      const input = document.getElementById('ai-user-prompt');
+      if (input) input.value = '';
+
+      // User Bubble
+      if (stream) {
+        const uBubble = document.createElement('div');
+        uBubble.className = 'ai-bubble user';
+        uBubble.innerHTML = `<div class="ai-bubble-avatar">You</div><div class="ai-bubble-content"><p>${promptText}</p></div>`;
+        stream.appendChild(uBubble);
+      }
+
+      // Assistant Bubble
+      let aContent = null;
+      if (stream) {
+        const aBubble = document.createElement('div');
+        aBubble.className = 'ai-bubble assistant';
+        aBubble.innerHTML = `<div class="ai-bubble-avatar">AI</div><div class="ai-bubble-content"><p>Thinking...</p></div>`;
+        stream.appendChild(aBubble);
+        aContent = aBubble.querySelector('.ai-bubble-content');
+        stream.scrollTop = stream.scrollHeight;
+      }
+
+      const activeDoc = this.getActiveDocument();
+      let docContext = '';
+      if (activeDoc && activeDoc.type === 'pdf' && this.pdfViewer.pdfDoc) {
+        try {
+          const p1 = await this.pdfViewer.pdfDoc.getPage(1);
+          const tc = await p1.getTextContent();
+          docContext = tc.items.map((i) => i.str).join(' ');
+        } catch {}
+      }
+
+      await this.ai.ask(promptText, docContext, (chunk, full) => {
+        if (aContent) {
+          aContent.innerHTML = this.ai.formatWithCitations(full);
+          if (stream) stream.scrollTop = stream.scrollHeight;
+        }
+      });
+    };
+
+    document.getElementById('ai-submit-prompt-btn')?.addEventListener('click', () => {
+      const input = document.getElementById('ai-user-prompt');
+      if (input) submitAiPrompt(input.value);
+    });
+
+    document.getElementById('ai-user-prompt')?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        submitAiPrompt(e.target.value);
+      }
+    });
+
+    // AI Action Chips
+    document.querySelectorAll('.ai-chip-pill[data-ai-act]').forEach((chip) => {
+      chip.addEventListener('click', () => {
+        const act = chip.dataset.aiAct;
+        let prompt = '';
+        if (act === 'summarize') prompt = 'Summarize the essential topics in this document.';
+        else if (act === '5marks') prompt = 'Generate 5-mark exam questions with marking scheme.';
+        else if (act === 'explain') prompt = 'Explain core technical concepts and architectural diagrams.';
+        else if (act === 'quiz') prompt = 'Generate a 5-question revision quiz with answers.';
+        submitAiPrompt(prompt);
+      });
+    });
+
+    // Ribbon Tab "AI & Plugins" click switches to pane and opens drawer
+    document.querySelector('.ribbon-tab-btn[data-ribbon="ai-tools"]')?.addEventListener('click', () => {
+      this.toggleAiDrawer(true);
+    });
+
+    // Native Docly AI IPC triggers from main process
+    if (window.electronAPI && typeof window.electronAPI.onTriggerAction === 'function') {
+      window.electronAPI.onTriggerAction((action) => {
+        switch (action) {
+          case 'toggle-ai':
+            this.toggleAiDrawer();
+            break;
+          case 'ai-summarize':
+            this.toggleAiDrawer(true);
+            submitAiPrompt('Summarize the essential topics in this document.');
+            break;
+          case 'ai-exam-questions':
+            this.toggleAiDrawer(true);
+            submitAiPrompt('Generate 5-mark exam questions with marking scheme.');
+            break;
+          case 'undo':
+            this.commands.execute('edit.undo');
+            break;
+          case 'redo':
+            this.commands.execute('edit.redo');
+            break;
+          case 'new-doc':
+            this.commands.execute('file.new-doc');
+            break;
+          default:
+            console.log('Renderer received native action:', action);
+        }
+      });
+    }
+
     // Navigation Tabs Switching (Headings, Pages, Search)
     document.querySelectorAll('.nav-tab[data-nav-tab]').forEach((tab) => {
       tab.addEventListener('click', () => {
@@ -1121,7 +1228,7 @@ export class DoclyApp {
     }
   }
 
-  async openFileFromBytes(name, bytes) {
+  async openFileFromBytes(name, bytes, password = null) {
     const ext = name.split('.').pop().toLowerCase();
     const doc = this.tabManager.createDocument(ext, name);
     // Keep an untouched copy for pdf-lib export (PDF.js worker detaches transferred ArrayBuffers)
@@ -1131,7 +1238,7 @@ export class DoclyApp {
 
     if (ext === 'pdf') {
       try {
-        await this.pdfViewer.loadDocument(bytes.slice(0));
+        await this.pdfViewer.loadDocument(bytes.slice(0), password);
         this.toasts.show(`Loaded ${name}`, 'success');
       } catch (err) {
         console.error('PDF render failed:', err);

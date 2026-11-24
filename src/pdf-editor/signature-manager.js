@@ -12,6 +12,19 @@ export class SignatureManager {
     this.eventBus = eventBus;
     this.toasts = toasts;
     this.storageKey = 'docly_saved_signatures';
+    this.pdfViewer = null;
+  }
+
+  setPdfViewer(pdfViewer) {
+    this.pdfViewer = pdfViewer;
+  }
+
+  getPageScale(pageWrap = null) {
+    if (this.pdfViewer && typeof this.pdfViewer.getEffectiveScale === 'function') {
+      return this.pdfViewer.getEffectiveScale();
+    }
+    const zoomFactor = (this.store.getState().zoomLevel || 100) / 100;
+    return 1.25 * zoomFactor;
   }
 
   getSavedSignatures() {
@@ -287,15 +300,33 @@ export class SignatureManager {
     });
   }
 
+  placeSignatureOnPage(pageNum, dataUrl, x = 160, y = 280, width = 180, height = 65, rotationDeg = 0) {
+    const pageWrap =
+      document.getElementById(`pdf-page-${pageNum}`) ||
+      document.querySelector(`.pdf-page-wrapper[data-page-num="${pageNum}"]`) ||
+      document.querySelector('.pdf-page-wrapper.active') ||
+      document.querySelector('#pdf-page-1');
+    if (!pageWrap) {
+      if (this.toasts) this.toasts.show(`PDF page ${pageNum} not found.`, 'warning');
+      return;
+    }
+    return this._createSignatureElement(pageWrap, pageNum, dataUrl, x, y, width, height, rotationDeg);
+  }
+
   placeSignatureOnActivePage(dataUrl, x = 160, y = 280, width = 180, height = 65, rotationDeg = 0) {
-    const pageWrap = document.querySelector('.pdf-page-wrapper.active') ||
+    const pageWrap =
+      document.querySelector('.pdf-page-wrapper.active') ||
       document.querySelector('#pdf-page-1') ||
       document.querySelector('.pdf-page-sheet');
     if (!pageWrap) {
       if (this.toasts) this.toasts.show('No active PDF page to place signature.', 'warning');
       return;
     }
+    const pageNum = parseInt(pageWrap.dataset.pageNum || '1', 10);
+    return this._createSignatureElement(pageWrap, pageNum, dataUrl, x, y, width, height, rotationDeg);
+  }
 
+  _createSignatureElement(pageWrap, pageNum, dataUrl, x, y, width, height, rotationDeg) {
     let annotLayer = pageWrap.querySelector('.page-annot-layer');
     if (!annotLayer) {
       annotLayer = document.createElement('div');
@@ -307,7 +338,6 @@ export class SignatureManager {
       pageWrap.appendChild(annotLayer);
     }
 
-    const pageNum = parseInt(pageWrap.dataset.pageNum || '1', 10);
     const sigId = `sig_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
 
     const wrap = document.createElement('div');
@@ -342,6 +372,7 @@ export class SignatureManager {
       if (!activeDoc.signatures) activeDoc.signatures = {};
       if (!activeDoc.signatures[pageNum]) activeDoc.signatures[pageNum] = [];
       
+      const scale = this.getPageScale(pageWrap);
       const sigData = {
         id: sigId,
         pageNum,
@@ -351,10 +382,10 @@ export class SignatureManager {
         height,
         rotationDeg,
         dataUrl,
-        pdfX: x / 1.25,
-        pdfY: (pageWrap.clientHeight - (y + height)) / 1.25,
-        pdfWidth: width / 1.25,
-        pdfHeight: height / 1.25
+        pdfX: x / scale,
+        pdfY: (pageWrap.clientHeight - (y + height)) / scale,
+        pdfWidth: width / scale,
+        pdfHeight: height / scale
       };
       activeDoc.signatures[pageNum].push(sigData);
 
@@ -457,10 +488,11 @@ export class SignatureManager {
             sigItem.y = parseFloat(wrap.style.top);
             sigItem.width = parseFloat(wrap.style.width);
             sigItem.height = parseFloat(wrap.style.height);
-            sigItem.pdfX = sigItem.x / 1.25;
-            sigItem.pdfY = (pageWrap.clientHeight - (sigItem.y + sigItem.height)) / 1.25;
-            sigItem.pdfWidth = sigItem.width / 1.25;
-            sigItem.pdfHeight = sigItem.height / 1.25;
+            const scale = this.getPageScale(pageWrap);
+            sigItem.pdfX = sigItem.x / scale;
+            sigItem.pdfY = (pageWrap.clientHeight - (sigItem.y + sigItem.height)) / scale;
+            sigItem.pdfWidth = sigItem.width / scale;
+            sigItem.pdfHeight = sigItem.height / scale;
           }
         }
       };

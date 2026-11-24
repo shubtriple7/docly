@@ -41,6 +41,7 @@ export class PdfExporter {
     if (!activeDoc || !activeDoc.pdfBytes) {
       throw new Error('No active PDF document loaded to export.');
     }
+    if (activeDoc.sourceEncrypted) throw new Error('Encrypted PDFs can be opened but cannot be saved or exported.');
     const name = outputFileName || activeDoc.title || 'exported_document.pdf';
     return this.exportDocument(activeDoc.pdfBytes, activeDoc.edits || {}, name, options);
   }
@@ -52,7 +53,15 @@ export class PdfExporter {
     }
 
     const { PDFDocument, StandardFonts, degrees } = PDFLib;
-    const pdfDoc = await PDFDocument.load(pdfBytes);
+    let pdfDoc;
+    try {
+      pdfDoc = await PDFDocument.load(pdfBytes);
+    } catch (error) {
+      if (error instanceof PDFLib.EncryptedPDFError) {
+        throw new Error('Encrypted PDFs can be opened but cannot be saved or exported.');
+      }
+      throw error;
+    }
     const signatureValue = PDFLib.PDFName.of('V');
     const signed = pdfDoc.getForm().getFields().some((field) =>
       field instanceof PDFLib.PDFSignature && field.acroField.dict.has(signatureValue)

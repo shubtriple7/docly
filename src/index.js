@@ -241,7 +241,11 @@ export class DoclyApp {
       run: async () => {
         const active = this.getActiveDocument();
         if (active && active.type === 'pdf') {
-          await this.exporter.exportPdf();
+          try {
+            await this.exporter.exportPdf();
+          } catch (error) {
+            this.toasts.show(`PDF export failed: ${error.message}`, 'error');
+          }
         } else {
           this.toasts.show('Generating PDF export...', 'info');
           const { PDFDocument, rgb, StandardFonts } = window.PDFLib || (await import('../vendor/pdf-lib.min.js'));

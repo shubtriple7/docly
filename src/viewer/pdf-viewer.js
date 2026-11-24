@@ -341,7 +341,9 @@ export class PdfViewer {
       password: password || undefined
     });
 
+    const sourceDocument = this.store.getState().documents.find((doc) => doc.id === this.store.getState().activeDocId);
     loadingTask.onPassword = (updatePassword, reason) => {
+      if (sourceDocument) sourceDocument.sourceEncrypted = true;
       this.showPasswordDialog(updatePassword, reason, dataOrBytes);
     };
 

@@ -514,25 +514,33 @@ ipcMain.handle('store:save-embeddings', async (event, { fingerprint, data }) => 
 });
 
 // ── OLLAMA LOCAL SERVICE AUTO-START ──
-ipcMain.handle('ollama:start-service', async () => {
-  const { spawn } = require('child_process');
-  const candidates = [
-    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Ollama', 'ollama.exe'),
-    'C:\\Users\\gamin\\AppData\\Local\\Programs\\Ollama\\ollama.exe',
-    'ollama.exe',
-    'ollama'
-  ];
+let ollamaStartup = null;
+let ollamaChild = null;
 
-  for (const bin of candidates) {
-    try {
-      if (fs.existsSync(bin)) {
-        const proc = spawn(bin, ['serve'], { detached: true, stdio: 'ignore' });
-        proc.unref();
-        return { success: true, path: bin };
-      }
-    } catch {}
-  }
-  return { success: false, error: 'Ollama binary not found on local disk.' };
+ipcMain.handle('ollama:start-service', (event) => {
+  requireDocumentFrame(event);
+  if (ollamaStartup) return ollamaStartup;
+  if (ollamaChild && ollamaChild.exitCode === null) return { success: true };
+
+  const installRoots = [process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs'), process.env.ProgramFiles];
+  const executable = installRoots.filter((dir) => dir && path.isAbsolute(dir))
+    .map((dir) => path.join(dir, 'Ollama', 'ollama.exe')).find((file) => fs.existsSync(file));
+  if (!executable) return { success: false, error: 'Ollama was not found in a standard installation location.' };
+
+  const { spawn } = require('node:child_process');
+  ollamaStartup = new Promise((resolve) => {
+    const child = spawn(executable, ['serve'], { detached: true, stdio: 'ignore', windowsHide: true });
+    child.once('spawn', () => {
+      ollamaChild = child;
+      child.unref();
+      resolve({ success: true });
+    });
+    child.once('error', (error) => resolve({ success: false, error: error.message }));
+    child.once('exit', () => {
+      if (ollamaChild === child) ollamaChild = null;
+    });
+  }).finally(() => { ollamaStartup = null; });
+  return ollamaStartup;
 });
 
 // ── LOCAL CRASH LOGGING ──

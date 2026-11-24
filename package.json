@@ -60,24 +60,6 @@
           "name": "PDF Document",
           "description": "Adobe PDF Document",
           "role": "Editor"
-        },
-        {
-          "ext": "docx",
-          "name": "Microsoft Word Document",
-          "description": "Office Open XML Document",
-          "role": "Editor"
-        },
-        {
-          "ext": "xlsx",
-          "name": "Microsoft Excel Spreadsheet",
-          "description": "Office Open XML Spreadsheet",
-          "role": "Editor"
-        },
-        {
-          "ext": "pptx",
-          "name": "Microsoft PowerPoint Presentation",
-          "description": "Office Open XML Presentation",
-          "role": "Editor"
         }
       ]
     },

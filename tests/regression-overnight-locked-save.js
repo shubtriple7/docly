@@ -10,7 +10,8 @@ const profile = fs.mkdtempSync(path.join(root, 'locked-save-'));
 app.setPath('userData', profile);
 const output = path.join(profile, 'locked.pdf');
 fs.writeFileSync(output, 'previous bytes');
-dialog.showSaveDialog = async () => ({ canceled: false, filePath: output });
+let destination = output;
+dialog.showSaveDialog = async () => ({ canceled: false, filePath: destination });
 require('../main.js');
 
 async function lockFile() {
@@ -45,12 +46,13 @@ app.whenReady().then(async () => {
   if (win.webContents.isLoading()) {
     await new Promise((resolve) => win.webContents.once('did-finish-load', resolve));
   }
-  const lock = await lockFile();
-  try {
-    const result = await win.webContents.executeJavaScript(`
+  const save = () => win.webContents.executeJavaScript(`
       electronAPI.saveFileDialog('locked.pdf').then((target) =>
         electronAPI.saveFileBytes(target, new Uint8Array([1, 2, 3])))
-    `);
+  `);
+  const lock = await lockFile();
+  try {
+    const result = await save();
     assert.equal(result.success, false);
     assert.equal(fs.readFileSync(output, 'utf8'), 'previous bytes');
     assert.equal(fs.readdirSync(profile).some((name) => name.endsWith('.tmp')), false);
@@ -61,7 +63,24 @@ app.whenReady().then(async () => {
     lock.stdin.end('\n');
     await exit;
   }
-  console.log('PASS P1-09: a real Windows file lock keeps the original and reports what to try.');
+  fs.chmodSync(output, 0o444);
+  try {
+    const readOnly = await save();
+    assert.equal(readOnly.success, false);
+    assert.match(readOnly.error, /locked|read-only|permission/i);
+    assert.equal(fs.readFileSync(output, 'utf8'), 'previous bytes');
+  } finally {
+    fs.chmodSync(output, 0o644);
+  }
+
+  const longFolder = path.join(profile, ...Array.from({ length: 4 }, () => '資料'.repeat(32)));
+  fs.mkdirSync(longFolder, { recursive: true });
+  destination = path.join(longFolder, 'résumé.pdf');
+  assert.ok(destination.length > 260);
+  const longSave = await save();
+  assert.equal(longSave.success, true, longSave.error);
+  assert.deepEqual(fs.readFileSync(destination), Buffer.from([1, 2, 3]));
+  console.log('PASS P1-09: locked and read-only originals are preserved, and long Unicode paths save.');
   app.exit(0);
 }).catch((error) => {
   console.error(error);

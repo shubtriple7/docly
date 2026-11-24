@@ -31,6 +31,10 @@
       "output": "dist",
       "buildResources": "assets"
     },
+    "files": [
+      "**/*",
+      { "from": "assets", "to": "assets" }
+    ],
     "win": {
       "target": [
         {

@@ -14,6 +14,7 @@ window.pdfjsLib = {
       iccUrl: new URL('iccs/', distribution).href,
       wasmUrl: new URL('wasm/', distribution).href,
       ...input,
+      fontExtraProperties: true,
       isEvalSupported: false,
       enableScripting: false,
       useWorkerFetch: false

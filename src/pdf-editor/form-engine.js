@@ -37,7 +37,8 @@ export class FormEngine {
       annotations.forEach((annot) => {
         // Look for Widget annotations (AcroForm fields)
         if (annot.subtype === 'Widget' || annot.fieldType) {
-          const rect = viewport.convertToViewportRectangle(annot.rect);
+          const [x1, y1, x2, y2] = annot.rect;
+          const rect = [...viewport.convertToViewportPoint(x1, y1), ...viewport.convertToViewportPoint(x2, y2)];
           const minX = Math.min(rect[0], rect[2]);
           const minY = Math.min(rect[1], rect[3]);
           const width = Math.abs(rect[2] - rect[0]);

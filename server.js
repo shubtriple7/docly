@@ -10,6 +10,8 @@ const ROOT = __dirname;
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.css':  'text/css; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.wasm': 'application/wasm',
   '.js':   'application/javascript; charset=utf-8',
   '.pdf':  'application/pdf',
   '.png':  'image/png',

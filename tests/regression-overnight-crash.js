@@ -56,6 +56,14 @@ async function child() {
       const pdf = await PDFLib.PDFDocument.create();
       pdf.addPage().drawText('Original recovery text');
       await window.docly.openFileFromBytes('crash-fixture.pdf', await pdf.save());
+      const manager = window.docly.sessionManager;
+      manager.setAutosaveInterval(120);
+      const deadline = Date.now() + 5000;
+      while (!(await window.electronAPI.getSession())?.documents?.length && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      const initial = await window.electronAPI.getSession();
+      if (!initial?.documents?.length) throw new Error('Initial autosave did not finish');
       const block = document.querySelector('#pdf-page-1 .text-edit-block');
       window.docly.textEngine.commitTextChange(block, 'Unsaved recovery text');
       return block.dataset.currentText;

@@ -124,11 +124,12 @@ export class AiRouter {
   }
 
   async pullModel(modelName, onProgress = null) {
+    const controller = new AbortController();
+    this.currentAbortController = controller;
     try {
-      this.currentAbortController = new AbortController();
       await this.ollama.pull({
         model: modelName,
-        signal: this.currentAbortController.signal,
+        signal: controller.signal,
         onProgress
       });
       if (!this.availableModels.includes(modelName)) {
@@ -138,15 +139,9 @@ export class AiRouter {
       this.saveSettings();
       return { success: true, model: modelName };
     } catch (err) {
-      console.warn('Ollama model pull error, applying offline mock:', err.message);
-      if (!this.availableModels.includes(modelName)) {
-        this.availableModels.push(modelName);
-      }
-      this.activeModel = modelName;
-      if (onProgress) onProgress({ status: 'success', completed: 100, total: 100 });
-      return { success: true, model: modelName, offlineMode: true };
+      return { success: false, error: controller.signal.aborted ? 'Model download canceled.' : err.message };
     } finally {
-      this.currentAbortController = null;
+      if (this.currentAbortController === controller) this.currentAbortController = null;
     }
   }
 
@@ -535,9 +530,14 @@ Do NOT fabricate citations. Use concise, clear explanations.`;
           const chip = document.getElementById('ollama-status-chip');
           const statusText = document.getElementById('ollama-status-text');
           if (statusText) statusText.textContent = `Pulling ${modelName}...`;
-          await this.pullModel(modelName.trim(), (p) => {
+          const result = await this.pullModel(modelName.trim(), (p) => {
             if (statusText) statusText.textContent = `Pulling ${modelName}: ${p.status || 'in progress'}`;
           });
+          if (!result.success) {
+            if (chip) chip.className = 'ollama-status-chip offline';
+            if (statusText) statusText.textContent = result.error;
+            return;
+          }
           if (chip) chip.className = 'ollama-status-chip online';
           if (statusText) statusText.textContent = `Ollama: Ready (${modelName.trim()})`;
           if (modelSelect) {

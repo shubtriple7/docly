@@ -217,6 +217,40 @@ export class PdfExporter {
       }
     }
 
+    // 4. Bake Study Highlights onto Pages
+    if (activeDoc && Array.isArray(activeDoc.highlights) && activeDoc.highlights.length > 0) {
+      const { rgb } = PDFLib;
+      function hexToRgb(hex) {
+        let c = (hex || '#ffeb3b').replace('#', '');
+        if (c.length === 3) c = c.split('').map((x) => x + x).join('');
+        const num = parseInt(c, 16);
+        return {
+          r: ((num >> 16) & 255) / 255,
+          g: ((num >> 8) & 255) / 255,
+          b: (num & 255) / 255
+        };
+      }
+
+      for (const hl of activeDoc.highlights) {
+        const pageIdx = parseInt(hl.pageNum, 10) - 1;
+        if (pageIdx < 0 || pageIdx >= pages.length) continue;
+        const page = pages[pageIdx];
+        const color = hexToRgb(hl.color || '#ffeb3b');
+        try {
+          page.drawRectangle({
+            x: hl.pdfX,
+            y: hl.pdfY,
+            width: hl.pdfWidth,
+            height: hl.pdfHeight,
+            color: rgb(color.r, color.g, color.b),
+            opacity: 0.35
+          });
+        } catch (hlErr) {
+          console.warn('Error drawing highlight on exported page:', hlErr);
+        }
+      }
+    }
+
     const exportedBytes = await pdfDoc.save();
 
     // Trigger download in browser / electron

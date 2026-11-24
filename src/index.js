@@ -13,6 +13,10 @@ import { PdfViewer } from './viewer/pdf-viewer.js';
 import { TextEngine } from './pdf-editor/text-engine.js';
 import { PdfExporter } from './exporter/pdf-exporter.js';
 import { StudyManager } from './study/study-manager.js';
+import { RevisionPanel } from './study/revision-panel.js';
+import { QuizEngine } from './study/quiz-engine.js';
+import { PastPaperAnalyzer } from './study/past-paper-analyzer.js';
+import { StudyTracker } from './study/study-tracker.js';
 import { AiRouter } from './ai/ai-router.js';
 import { ToastManager } from './ui/toast-manager.js';
 import { CommandPalette } from './ui/command-palette.js';
@@ -44,7 +48,12 @@ export class DoclyApp {
     this.findReplace = new FindReplaceController(this.textEngine, this.store, this.toasts);
     this.pdfViewer = new PdfViewer(this.store, this.eventBus, this.thumbnails, this.textEngine);
     this.exporter = new PdfExporter(this.store, this.eventBus);
-    this.study = new StudyManager(this.store, this.eventBus);
+    this.study = new StudyManager(this.store, this.eventBus, this.toasts);
+    this.revisionPanel = new RevisionPanel(this.study, this.store, this.eventBus, this.toasts);
+    this.quizEngine = new QuizEngine(this.store, this.eventBus, this.toasts);
+    this.pastPapers = new PastPaperAnalyzer(this.store, this.eventBus, this.toasts);
+    this.studyTracker = new StudyTracker(this.store, this.eventBus, this.toasts);
+    this.study.setPdfViewer(this.pdfViewer);
     this.ai = new AiRouter(this.eventBus);
     this.palette = new CommandPalette(this.commands);
     this.ribbon = new RibbonBar(this.store, this.eventBus, this.commands);
@@ -110,6 +119,7 @@ export class DoclyApp {
 
     this.annotations.init();
     this.findReplace.init();
+    this.studyTracker.initStatusBar();
 
     // 3. Register Core Commands
     this.registerCoreCommands();
@@ -884,9 +894,100 @@ export class DoclyApp {
     this.commands.register('ai.quiz', {
       name: 'Revision Quiz',
       category: 'AI',
+      run: async () => {
+        const doc = this.store.getState().documents.find((d) => d.id === this.store.getState().activeDocId);
+        const title = doc ? doc.title : 'Revision Quiz';
+        const highlights = this.study.getAllHighlights();
+        const contextText = highlights.length > 0 ?
+          highlights.map((h) => `${this.study.getTag(h.tag).label}: ${h.text}\nNote: ${h.note}`).join('\n\n') :
+          'Computer Networks protocols and architecture.';
+        this.toasts.show('Generating quiz...', 'info', 1500);
+        const questions = await this.quizEngine.generateQuestions({ contextText, questionType: 'mcq', count: 5 });
+        this.quizEngine.startInteractiveQuiz(questions, title);
+      }
+    });
+
+    // ── STUDY & REVISION COMMANDS ──
+    this.commands.register('study.highlight-selection', {
+      name: 'Highlight Selected Text',
+      category: 'Study',
+      shortcut: 'ctrl+shift+h',
+      run: (args) => {
+        const tag = (args && args.tag) ? args.tag : 'concept';
+        this.study.highlightCurrentSelection(tag);
+      }
+    });
+
+    this.commands.register('study.revision-panel', {
+      name: 'Toggle Revision Panel',
+      category: 'Study',
+      shortcut: 'ctrl+shift+r',
       run: () => {
-        this.toggleAiDrawer(true);
-        this.toasts.show('Quiz generated in study assistant', 'info');
+        this.revisionPanel.toggle();
+      }
+    });
+
+    this.commands.register('study.quiz-me', {
+      name: 'Interactive Revision Quiz',
+      category: 'Study',
+      run: async () => {
+        const doc = this.store.getState().documents.find((d) => d.id === this.store.getState().activeDocId);
+        const title = doc ? doc.title : 'Revision';
+        const highlights = this.study.getAllHighlights();
+        const contextText = highlights.length > 0 ?
+          highlights.map((h) => `${this.study.getTag(h.tag).label}: ${h.text}\nNote: ${h.note}`).join('\n\n') :
+          'Computer Networks architecture and protocols.';
+        this.toasts.show('Generating revision quiz...', 'info', 1500);
+        const questions = await this.quizEngine.generateQuestions({ contextText, questionType: 'mcq', count: 5 });
+        this.quizEngine.startInteractiveQuiz(questions, title);
+      }
+    });
+
+    this.commands.register('study.past-papers', {
+      name: 'Past-Paper Question Clustering & Frequency',
+      category: 'Study',
+      run: () => {
+        this.pastPapers.showAnalysisDialog(this.pdfViewer);
+      }
+    });
+
+    this.commands.register('study.pomodoro-toggle', {
+      name: 'Toggle Pomodoro Timer',
+      category: 'Study',
+      run: () => {
+        this.studyTracker.togglePomodoro();
+      }
+    });
+
+    this.commands.register('study.pomodoro-reset', {
+      name: 'Reset Pomodoro Timer',
+      category: 'Study',
+      run: () => {
+        this.studyTracker.resetPomodoro();
+      }
+    });
+
+    this.commands.register('study.export-revision-pdf', {
+      name: 'Export Revision Sheet (PDF)',
+      category: 'Study',
+      run: () => {
+        this.revisionPanel.exportRevisionSheetPdf();
+      }
+    });
+
+    this.commands.register('study.export-revision-md', {
+      name: 'Export Revision Notes (Markdown)',
+      category: 'Study',
+      run: () => {
+        this.revisionPanel.exportRevisionMarkdown();
+      }
+    });
+
+    this.commands.register('study.export-anki', {
+      name: 'Export Flashcards (Anki CSV)',
+      category: 'Study',
+      run: () => {
+        this.revisionPanel.exportAnkiDeck();
       }
     });
   }

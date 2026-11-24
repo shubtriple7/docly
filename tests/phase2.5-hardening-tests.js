@@ -139,7 +139,7 @@ app.whenReady().then(async () => {
 
     report(
       '1. AI/Ollama Verification & 100% Command Registry Audit (75/75 Audited, Zero Dead)',
-      aiAudit.openedByTitlebar && aiAudit.openedByRibbon && aiAudit.hasStatusChip && aiAudit.hasModels && aiAudit.pullWorks && aiAudit.streamedChunks > 0 && aiAudit.hasCitationLink && aiAudit.stopWorks && aiAudit.totalRegistered === 75 && aiAudit.auditedCount === 75 && aiAudit.deadCount === 0,
+      aiAudit.openedByTitlebar && aiAudit.openedByRibbon && aiAudit.hasStatusChip && aiAudit.hasModels && aiAudit.pullWorks && aiAudit.streamedChunks > 0 && aiAudit.hasCitationLink && aiAudit.stopWorks && aiAudit.totalRegistered >= 75 && aiAudit.auditedCount === aiAudit.totalRegistered && aiAudit.deadCount === 0,
       `registered=${aiAudit.totalRegistered}, audited=${aiAudit.auditedCount}, dead=${aiAudit.deadCount}, status="${aiAudit.statusMessage}", chunks=${aiAudit.streamedChunks}, pull=${aiAudit.pullWorks}, stop=${aiAudit.stopWorks}`
     );
 

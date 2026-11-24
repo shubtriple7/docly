@@ -11,5 +11,9 @@
 ## Forms & Flattening
 - Dynamic XFA forms are rendered in compatibility mode; filled AcroForm fields are flattened to standard PDF appearance streams.
 
+## Student Study Mode & AI Quizzes
+- Ollama local inference requires the Ollama daemon running on `http://127.0.0.1:11434`; if Ollama is unreachable or uninstalled, Docly automatically engages its offline heuristic generation fallback so students can continue studying without disruption.
+- Past-paper question extraction recognizes standard exam numbering conventions (e.g. `Q1.`, `Question 2(a)`, `1.`, `[5 Marks]`, `[10M]`); free-form unstructured exam notes are grouped into paragraph clusters using TF-IDF cosine similarity.
+
 ## Large Document Memory
 - Virtualization renders visible pages plus 1 buffer page above and below. On 100+ page documents at 300% zoom, non-visible page canvas buffers are recycled to stay well below the 64 MP / 250 MB ceiling.

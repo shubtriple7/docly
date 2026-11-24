@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-24 - Phase 3: Student Study Mode (Meaningful Highlights, Revision Panel, Multi-Format Export, Flashcards & Quizzes with SM-2, Past-Paper Analyzer, and Pomodoro Tracking)
+### Added
+- Meaningful Highlights & Tag Manager (`src/study/study-manager.js`):
+  - 5 default semantic study categories: Concept (Yellow `#ffeb3b`), 5/10 Marks (Green `#4caf50`), Trap/Warning (Red `#f44336`), Formula (Blue `#2196f3`), and Doubt (Purple `#9c27b0`).
+  - Customizable tags: user can rename tag labels and customize color palettes, persisted in `localStorage` under `docly_study_tags`.
+  - True scale-invariant PDF coordinates: stored in PDF points (`pdfX`, `pdfY`, `pdfWidth`, `pdfHeight`), dynamically rendered in `.page-highlight-layer` across all viewport zoom scales (50% to 300%) with 0px drift.
+  - Interactive popup on highlight click: change category, write/edit study notes, or delete highlight.
+  - Full Undo/Redo integration (`app.store.pushAction`): adding, updating, or deleting highlights cleanly supports Ctrl+Z and Ctrl+Y.
+  - PDF Export Baking (`src/exporter/pdf-exporter.js`): automatically bakes highlights onto exported PDFs via `pdf-lib` as semi-transparent colored rectangles matching on-screen positions.
+- Revision Panel & Multi-Format Exporter (`src/study/revision-panel.js`):
+  - Dedicated study side drawer (`#docly-revision-panel`) grouping highlights and user notes by Tag, then ordered by Page Number.
+  - Real-time Tag filter pills and instant keyword search input.
+  - Interactive click-to-jump: clicking any highlight card scrolls to the target page and flashes a pulsing outline animation (`.flash-highlight-target`).
+  - In-line note editing and deletion controls.
+  - Multi-Format Export Engine:
+    1. **PDF**: `exportRevisionSheetPdf()` generates a structured A4 revision document using `pdf-lib` complete with document title, timestamp, breakdown statistics, and color-coded tag sections.
+    2. **Markdown**: `exportRevisionMarkdown()` exports GitHub-flavored `.md` notes with blockquotes, notes, and page badges.
+    3. **Anki Flashcard Deck (CSV)**: `exportAnkiDeck()` exports Anki-compatible CSV files formatted for instant deck import (`Front,Back,Tags`).
+- Flashcards & Quiz Engine with Ollama & SM-2 (`src/study/quiz-engine.js`):
+  - Streaming generation via local Ollama endpoint (`http://127.0.0.1:11434/api/generate`) with user cancelability via `AbortController`.
+  - Generates MCQ, Short-Answer, and 5-Mark exam questions with detailed marking scheme breakdowns.
+  - Strict JSON validation with automatic single retry on malformed JSON; heuristic offline fallback ensures students can study even if Ollama is offline.
+  - Interactive Quiz Mode modal (`#docly-interactive-quiz-modal`): option selection, instant scoring (e.g. 5/5, 100%), answer review with correct/incorrect breakdown, explanations, and marking scheme.
+  - Score history persistence: saves timestamped attempts in `localStorage` under `docly_quiz_history`.
+  - SuperMemo-2 (SM-2) Spaced Repetition Algorithm: computes intervals $I$, easiness factors $EF$, and repetition counts based on student review grades ($q \in [0, 5]$). Persisted under `docly_flashcards_sm2`.
+- Past-Paper Exam Analyzer (`src/study/past-paper-analyzer.js`):
+  - Multi-PDF question paper loader supporting simultaneous parsing of multiple university exam papers.
+  - Regex-based question numbering (`Q1.`, `Question 2(a)`, `1.`) and mark bracket extractor (`[5 Marks]`, `[10M]`, `(5)`).
+  - TF-IDF Vectorizer and Cosine Similarity Clustering ($\ge 0.45$ threshold): automatically groups similar exam questions into high-yield topics.
+  - Frequency Ranking: ranks topics descending by occurrence frequency across papers (e.g. TCP 3-Way Handshake appearing 3x).
+  - Interactive Analysis Table: Topic, Frequency badge, Marks Total, Appearing Papers, and Source Questions with clickable jump buttons.
+  - Export to CSV (`exportToCsv`) and PDF summary report (`exportToPdf`).
+- Study Tracking Engine (`src/study/study-tracker.js`):
+  - Status Bar Pomodoro Timer (`#pomodoro-status-pill`): countdown timer, play/pause toggle, focus/break mode badges, completion toasts, and persistence across restarts in `localStorage` under `docly_pomodoro_state`.
+  - Document Reading Progress Tracker (`#reading-progress-pill`): tracks unique pages visited %, accumulated active reading time, and last read position.
+  - Smart resume prompt: offers one-click jump to resume reading where left off when reopening a document. Persisted under `docly_reading_progress`.
+
 ## [0.6.5] - 2026-11-24 - Phase 2.5: Hardening Pass (AI & Ollama Integration, True Decryption, Real Corrupt PDF Salvage, OCR Sub-3px Alignment, Unicode Form Appearances, and Sub-Point Signature Precision)
 ### Added
 - Local Ollama AI Integration (`src/ai/ai-router.js`):

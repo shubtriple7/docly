@@ -1666,8 +1666,10 @@ export class DoclyApp {
     this.eventBus.on('doc:switched', (doc) => {
       this.ai.activateDocument(doc.id);
       this.onDocumentSwitched(doc);
+      if (doc.type === 'pdf') this.pdfViewer.showDocument(doc.id);
     });
     this.eventBus.on('doc:closed', (documentId) => {
+      this.pdfViewer.closeDocument(documentId);
       this.ai.documentIndexes.delete(documentId);
       this.ai.activateDocument(this.getActiveDocument()?.id ?? null);
     });

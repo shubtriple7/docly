@@ -230,11 +230,7 @@ export class DoclyApp {
       name: 'Export as Word (.docx)',
       category: 'File',
       run: () => {
-        const active = this.getActiveDocument();
-        const content = active ? (active.content || 'Docly Document Content') : 'Docly Document';
-        const blob = new Blob([content], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
-        this.downloadBlob(blob, `${(active && active.title) || 'Document'}.docx`);
-        this.toasts.show('Exported as Word document', 'success');
+        this.toasts.show('Word export is unavailable. Export as plain text or HTML instead.', 'warning');
       }
     });
 

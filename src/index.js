@@ -907,6 +907,43 @@ export class DoclyApp {
       }
     });
 
+    this.commands.register('ai.key-terms', {
+      name: 'Extract Key Terms & Definitions',
+      category: 'AI',
+      run: () => {
+        this.toggleAiDrawer(true);
+        const input = document.getElementById('ai-user-prompt');
+        const send = document.getElementById('ai-submit-prompt-btn');
+        if (input && send) {
+          input.value = 'Extract all key technical terms, definitions, and formulas.';
+          send.click();
+        }
+      }
+    });
+
+    this.commands.register('ai.pull-model', {
+      name: 'Download Local AI Model',
+      category: 'AI',
+      run: () => {
+        const btn = document.getElementById('btn-ollama-pull');
+        if (btn) btn.click();
+      }
+    });
+
+    this.commands.register('ai.summarize-page', {
+      name: 'Summarize Current Page',
+      category: 'AI',
+      run: () => {
+        this.toggleAiDrawer(true);
+        const input = document.getElementById('ai-user-prompt');
+        const send = document.getElementById('ai-submit-prompt-btn');
+        if (input && send) {
+          input.value = 'Summarize the current page with bullet points and key takeaways.';
+          send.click();
+        }
+      }
+    });
+
     // ── STUDY & REVISION COMMANDS ──
     this.commands.register('study.highlight-selection', {
       name: 'Highlight Selected Text',
@@ -1096,7 +1133,7 @@ export class DoclyApp {
     });
 
     // ── AI Assistant Drawer Interactions ──
-    this.ai.bindDrawerUI(this.pdfViewer);
+    this.ai.init(this.pdfViewer, this.study);
 
     const submitAiPrompt = async (promptText) => {
       if (!promptText || !promptText.trim()) return;
@@ -1357,6 +1394,22 @@ export class DoclyApp {
       try {
         await this.pdfViewer.loadDocument(bytes.slice(0), password);
         this.toasts.show(`Loaded ${name}`, 'success');
+
+        // Non-blocking background index for RAG chat & citations
+        setTimeout(async () => {
+          if (this.pdfViewer.pdfDoc) {
+            const pages = [];
+            for (let i = 1; i <= Math.min(this.pdfViewer.pdfDoc.numPages, 40); i++) {
+              try {
+                const p = await this.pdfViewer.pdfDoc.getPage(i);
+                const tc = await p.getTextContent();
+                const text = tc.items.map((it) => it.str).join(' ');
+                pages.push({ pageNum: i, text });
+              } catch {}
+            }
+            await this.ai.indexActiveDocument(pages, doc.fingerprint || name);
+          }
+        }, 300);
       } catch (err) {
         console.error('PDF render failed:', err);
         this.toasts.show(`Failed to load PDF: ${err.message}`, 'error');

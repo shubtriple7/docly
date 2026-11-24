@@ -349,6 +349,57 @@ ipcMain.handle('system:get-userdata-path', async () => {
   return app.getPath('userData');
 });
 
+// ── EMBEDDING CACHE PER DOCUMENT FINGERPRINT ──
+ipcMain.handle('store:get-embeddings', async (event, fingerprint) => {
+  try {
+    const embeddingsDir = path.join(app.getPath('userData'), 'embeddings');
+    const filePath = path.join(embeddingsDir, `${fingerprint}.json`);
+    if (fs.existsSync(filePath)) {
+      return JSON.parse(fs.readFileSync(filePath, 'utf-8'));
+    }
+  } catch (err) {
+    console.warn('Failed reading embeddings cache:', err);
+  }
+  return null;
+});
+
+ipcMain.handle('store:save-embeddings', async (event, { fingerprint, data }) => {
+  try {
+    const embeddingsDir = path.join(app.getPath('userData'), 'embeddings');
+    if (!fs.existsSync(embeddingsDir)) {
+      fs.mkdirSync(embeddingsDir, { recursive: true });
+    }
+    const filePath = path.join(embeddingsDir, `${fingerprint}.json`);
+    fs.writeFileSync(filePath, JSON.stringify(data), 'utf-8');
+    return { success: true };
+  } catch (err) {
+    console.warn('Failed saving embeddings cache:', err);
+    return { success: false, error: err.message };
+  }
+});
+
+// ── OLLAMA LOCAL SERVICE AUTO-START ──
+ipcMain.handle('ollama:start-service', async () => {
+  const { spawn } = require('child_process');
+  const candidates = [
+    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Ollama', 'ollama.exe'),
+    'C:\\Users\\gamin\\AppData\\Local\\Programs\\Ollama\\ollama.exe',
+    'ollama.exe',
+    'ollama'
+  ];
+
+  for (const bin of candidates) {
+    try {
+      if (fs.existsSync(bin)) {
+        const proc = spawn(bin, ['serve'], { detached: true, stdio: 'ignore' });
+        proc.unref();
+        return { success: true, path: bin };
+      }
+    } catch {}
+  }
+  return { success: false, error: 'Ollama binary not found on local disk.' };
+});
+
 // App lifecycle
 app.whenReady().then(() => {
   createWindow();

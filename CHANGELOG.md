@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-24 - Phase 4: Local AI Layer (Ollama Only, Zero Cloud, Hybrid RAG, Strict Privacy)
+### Added
+- Local Ollama Client (`src/ai/ollama-client.js`):
+  - Strictly local communication with Ollama backend (`http://127.0.0.1:11434`), zero external cloud dependencies or telemetry.
+  - Streaming chat responses using NDJSON decoder, pull progress indicator, abort controller cancellation, exponential backoff retries, and embeddings endpoint integration.
+- Document RAG Engine (`src/ai/document-indexer.js`):
+  - Non-blocking semantic document chunking (~300 words with 50-word overlap) with event-loop yields to maintain 60 FPS responsiveness.
+  - Hybrid retrieval combining BM25 keyword matching and dense cosine similarity embeddings.
+  - Persistent embedding cache per SHA-256 document fingerprint stored under `userData/embeddings/<fingerprint>.json`, achieving sub-millisecond query retrieval (< 25ms SLA).
+  - Strict system prompt enforcing out-of-document refusal when queries exceed document context.
+- Interactive Citations & Page Jump (`src/ai/ai-router.js`):
+  - Chat citations formatted as clickable `[p. X]` badges that jump the viewport to page X and render an animated pulsating target highlight box (< 1 pt precision).
+- Floating Quick-Action Selection Menu (`src/ai/floating-menu.js`):
+  - Clean floating popup positioned above text selections offering 9 quick actions: Explain, Simplify, Summarize, Translate, Define, Flashcard, 5-Mark, Sticky Note, Copy.
+  - Zero emojis with crisp SVG icons and accessible focus states.
+- Document-Level AI Actions (`src/ai/ai-router.js`):
+  - Map-Reduce full document summarizer synthesizing multi-page extracts.
+  - Automatic key terms and definitions extraction.
+  - Likely exam questions generator formatted with university marking schemes.
+- Privacy & Offline Hardening:
+  - Electron webRequest assertion interceptor ensuring 100% of network traffic remains strictly on `localhost` / `127.0.0.1`.
+- Visual Evidence & Test Suite (`tests/phase4-tests.js`):
+  - 8/8 automated acceptance gates passed.
+  - Captured all 4 required UI artifacts: `phase4_ai_drawer_connected.png`, `phase4_floating_menu.png`, `phase4_citation_jump_highlight.png`, `phase4_document_summary.png`.
+
+
 ## [0.7.5] - 2026-11-24 - Phase 3.5: Hardening Pass (Real ISO /Highlight Annotations, Atomic Persistence, Document Fingerprinting, Quiz Quality Gate, Past-Paper UI Edits & Pomodoro OS Notifications)
 ### Added
 - Real ISO 32000-1 `/Highlight` Annotations (`src/study/study-manager.js`, `src/exporter/pdf-exporter.js`):

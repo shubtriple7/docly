@@ -51,6 +51,33 @@ app.whenReady().then(async () => {
       (async () => {
         const app = window.docly;
         const drawer = document.getElementById('editor-right-drawer');
+        const realFetch = window.fetch;
+        const provider = { installed: [], pulls: 0, chats: 0 };
+        const model = 'fixture-model';
+        window.fetch = async (input, options) => {
+          const endpoint = new URL(input).pathname;
+          if (endpoint === '/api/tags') {
+            return Response.json({ models: provider.installed.map((name) => ({ name })) });
+          }
+          if (endpoint === '/api/pull') {
+            const body = JSON.parse(options.body);
+            if (body.name !== model) throw new Error('Unexpected model in pull request');
+            provider.pulls++;
+            provider.installed.push(model);
+            return new Response(JSON.stringify({ status: 'success', completed: 1, total: 1 }));
+          }
+          if (endpoint === '/api/chat') {
+            const body = JSON.parse(options.body);
+            if (body.model !== model || !body.stream) throw new Error('Unexpected chat request');
+            provider.chats++;
+            return new Response(
+              JSON.stringify({ message: { content: 'Transport ' } }) + '\\n' +
+              JSON.stringify({ message: { content: 'summary [p. 1]' } })
+            );
+          }
+          return realFetch(input, options);
+        };
+
         
         // 1. Titlebar AI Assistant button opens drawer
         app.toggleAiDrawer(false);
@@ -64,23 +91,22 @@ app.whenReady().then(async () => {
         if (aiRibbonTab) aiRibbonTab.click();
         const openedByRibbon = !drawer.classList.contains('hidden');
 
-        // 3. Status chip & Model dropdown
         const statusChip = document.getElementById('ollama-status-chip');
         const statusText = document.getElementById('ollama-status-text');
         const modelSelect = document.getElementById('ollama-model-select');
+        await app.ai.refreshOnboardingStatus();
         const hasStatusChip = !!statusChip && !!statusText;
-        const hasModels = modelSelect && modelSelect.options.length >= 3;
-
-        // Isolate the acceptance test from the host daemon and registry.
-        app.ai.ollama.pull = async () => ({ success: true });
-        app.ai.ollama.isOnline = async () => true;
-        app.ai.ollama.chat = async ({ onChunk }) => {
-          const answer = 'Transport summary [p. 1]';
-          onChunk?.(answer, answer);
-          return answer;
-        };
-        const pullRes = await app.ai.pullModel('fixture-model');
-        const pullWorks = pullRes && pullRes.success;
+        const emptyList = modelSelect?.options.length === 1 &&
+          modelSelect.selectedOptions[0]?.disabled &&
+          modelSelect.selectedOptions[0]?.textContent === 'No models installed';
+        const updates = [];
+        const pullRes = await app.ai.pullModel(model, (progress) => updates.push(progress.status));
+        await app.ai.refreshOnboardingStatus();
+        const installedList = [...modelSelect.options].map((option) => option.value);
+        const hasModels = emptyList && installedList.length === provider.installed.length &&
+          installedList.every((name, index) => name === provider.installed[index]) &&
+          modelSelect.value === model;
+        const pullWorks = pullRes.success && provider.pulls === 1 && updates.includes('success');
 
         // 5. Streaming chat & Citations that jump to pages
         let streamedChunks = 0;
@@ -90,6 +116,9 @@ app.whenReady().then(async () => {
           streamedChunks++;
           finalStreamedText = full;
         });
+
+        window.fetch = realFetch;
+        const chatRequested = provider.chats === 1;
 
         // Test Stop button
         let stopWorks = false;
@@ -133,6 +162,7 @@ app.whenReady().then(async () => {
           hasModels,
           pullWorks,
           streamedChunks,
+          chatRequested,
           hasCitationLink,
           stopWorks,
           totalRegistered,
@@ -144,8 +174,8 @@ app.whenReady().then(async () => {
     `);
 
     report(
-      '1. AI/Ollama Verification & 100% Command Registry Audit (75/75 Audited, Zero Dead)',
-      aiAudit.openedByTitlebar && aiAudit.openedByRibbon && aiAudit.hasStatusChip && aiAudit.hasModels && aiAudit.pullWorks && aiAudit.streamedChunks > 0 && aiAudit.hasCitationLink && aiAudit.stopWorks && aiAudit.totalRegistered >= 75 && aiAudit.auditedCount === aiAudit.totalRegistered && aiAudit.deadCount === 0,
+      '1. Ollama drawer, model inventory, streaming and registered-command validation',
+      aiAudit.openedByTitlebar && aiAudit.openedByRibbon && aiAudit.hasStatusChip && aiAudit.hasModels && aiAudit.pullWorks && aiAudit.streamedChunks === 2 && aiAudit.chatRequested && aiAudit.hasCitationLink && aiAudit.stopWorks && aiAudit.totalRegistered >= 75 && aiAudit.auditedCount === aiAudit.totalRegistered && aiAudit.deadCount === 0,
       `registered=${aiAudit.totalRegistered}, audited=${aiAudit.auditedCount}, dead=${aiAudit.deadCount}, status="${aiAudit.statusMessage}", chunks=${aiAudit.streamedChunks}, pull=${aiAudit.pullWorks}, stop=${aiAudit.stopWorks}`
     );
 

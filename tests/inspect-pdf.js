@@ -1,12 +1,12 @@
+const { fixtureBytes } = require('./pdf-fixtures');
 const { app } = require('electron');
-const fs = require('fs');
 
 
 app.whenReady().then(async () => {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
-  async function inspect(filePath) {
-    console.log('\n=== Inspecting:', filePath, '===');
-    const data = new Uint8Array(fs.readFileSync(filePath));
+  async function inspect(kind) {
+    console.log('\n=== Inspecting:', kind, '===');
+    const data = await fixtureBytes(kind);
     const doc = await pdfjs.getDocument({ data }).promise;
     const page = await doc.getPage(1);
     await page.getOperatorList();
@@ -28,10 +28,8 @@ app.whenReady().then(async () => {
   }
 
   try {
-    await inspect('C:/Users/gamin/Downloads/Computer_Networks_5Marks_SimpleEnglish_DarkMode.pdf');
-    await inspect(
-      'C:/Users/gamin/Downloads/Computer Networks Revision Notes for Repeated Questions.pdf'
-    );
+    await inspect('dark');
+    await inspect('serif');
   } catch (err) {
     console.error(err);
   }

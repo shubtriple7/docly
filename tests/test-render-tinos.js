@@ -1,3 +1,4 @@
+const { diagnosticArtifact } = require('./diagnostic-artifacts');
 const { app, BrowserWindow } = require('electron');
 const fs = require('fs');
 const path = require('path');
@@ -33,7 +34,7 @@ app.whenReady().then(async () => {
   `);
   
   const base64 = imgData.replace(/^data:image\/\w+;base64,/, '');
-  fs.writeFileSync('C:/Users/gamin/.gemini/antigravity/brain/a0b2104f-3f55-4459-8b55-9725d8437c15/tinos_vs_arimo.png', Buffer.from(base64, 'base64'));
+  fs.writeFileSync(diagnosticArtifact('tinos_vs_arimo.png'), Buffer.from(base64, 'base64'));
   console.log('Saved tinos_vs_arimo.png');
   app.quit();
 });

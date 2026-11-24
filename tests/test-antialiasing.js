@@ -1,3 +1,4 @@
+const { diagnosticArtifact } = require('./diagnostic-artifacts');
 const { app, BrowserWindow } = require('electron');
 const fs = require('fs');
 
@@ -30,6 +31,6 @@ app.whenReady().then(async () => {
   
   await new Promise(r => setTimeout(r, 600));
   const img = await win.webContents.capturePage();
-  fs.writeFileSync('C:/Users/gamin/.gemini/antigravity/brain/a0b2104f-3f55-4459-8b55-9725d8437c15/antialiasing_test.png', img.toPNG());
+  fs.writeFileSync(diagnosticArtifact('antialiasing_test.png'), img.toPNG());
   app.quit();
 });

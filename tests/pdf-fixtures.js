@@ -1,16 +1,6 @@
-const path = require('node:path');
-const fs = require('node:fs');
 const { PDFDocument, StandardFonts, degrees, rgb } = require('pdf-lib');
 
-const names = {
-  dark: 'Computer_Networks_5Marks_SimpleEnglish_DarkMode.pdf',
-  serif: 'Computer Networks Revision Notes for Repeated Questions.pdf'
-};
-
 async function fixtureBytes(kind) {
-  const override = process.env.DOCLY_TEST_FIXTURE_DIR;
-  if (override) return new Uint8Array(fs.readFileSync(path.join(override, names[kind])));
-
   const pdf = await PDFDocument.create();
   const dark = kind === 'dark';
   const regular = await pdf.embedFont(dark ? StandardFonts.Helvetica : StandardFonts.TimesRoman);

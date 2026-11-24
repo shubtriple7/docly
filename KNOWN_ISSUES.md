@@ -1,42 +1,30 @@
-# Known Issues, Edge Cases & Limitations
+# Known issues and verification limits
 
-Docly is engineered with rigorous standards and a strict "zero silent failures" policy. In accordance with our quality bar, this document honestly records known edge cases, hardware constraints, and platform-specific behaviors.
+## Document editing and recovery
 
----
+- Native DOCX, XLSX, PPTX and CSV import is unavailable. The Office-style editors can create in-memory documents. Word export is disabled. PDF is the supported native save format.
+- Encrypted PDFs can be opened when PDF.js supports the encryption scheme. The app blocks saving or exporting an encrypted source. Signed PDF editing shows a warning on open. A save that rewrites a signed PDF requires confirmation because it invalidates signatures. An unedited native Save copies the original bytes.
+- Standard AcroForm fields remain interactive by default. Dynamic XFA, uncommon form appearances, complex RTL and vertical text editing, and malformed font encodings still need representative document tests.
+- The session journal includes a bounded snapshot for pathless PDFs. Documents beyond that budget require an accessible original. Text edits and unsaved AcroForm values have journal coverage. Recovery of other unsaved objects, network shares, disk-full conditions and concurrent app instances has limited verification.
+- Native PDF overwrite keeps a separate previous-version backup in the destination folder. Backups can accumulate over repeated saves.
+- Older study data keyed by a partial hash of a large PDF remains on disk under its original key. The app does not automatically attach ambiguous records to a newly computed full-document key.
+- The spreadsheet evaluator has a limited function and reference syntax. It does not promise Excel compatibility for function sets, formatting, or workbook interchange.
 
-## 1. PDF Typography & Non-Standard Font Encodings
-- **Missing `/ToUnicode` CMap Tables:** Some legacy or poorly generated PDFs contain custom Type 3 or TrueType subset fonts lacking standard `/ToUnicode` mapping tables. When clicking these lines, PDF.js may extract private-use character codes or question marks (`?`). Docly detects unmapped glyphs and notifies the user with a toast recommendation to run the bundled Offline OCR engine to generate clean text before editing.
-- **Complex Vertical & RTL Scripts:** Vertical CJK and Right-to-Left (Arabic/Hebrew) bidirectional text editing is supported in reading mode; in-place editing overlays currently position along horizontal LTR baselines.
+## Local AI and large documents
 
----
+- Ollama must run on a configured HTTP loopback endpoint. Model availability governs useful live testing. Retrieval indexes the first 40 pages of extracted text and does not automatically OCR scanned pages.
+- Citations identify pages. Tight geometry for citation highlighting and model compliance with document-only prompts are not fully verified. The chat uses a heuristic fallback when Ollama is unavailable.
+- Large PDF memory use depends on page dimensions, zoom, display scale and GPU. Phase A observed hundreds of MiB of renderer and GPU working set during scrolling. There is no fixed 250 MB guarantee.
 
-## 2. Offline OCR Performance & Resolution
-- **Resolution Ceiling:** The bundled Tesseract.js engine performs optimally on scans between 150 DPI and 300 DPI. Extremely degraded or noisy scans (< 100 DPI) or heavy document skew (> 15 degrees) may exhibit lower character recognition accuracy.
-- **Multilingual Recognition:** The offline bundle includes English (`eng.traineddata.gz`). For multilingual document recognition, additional language traineddata files must be placed directly into the `assets/tesseract/` directory.
+## Windows release and distribution
 
----
+- The build has no publisher signature. A signed release, clean Windows account, older-version upgrade, actual Explorer file associations, portable relocation, and leftover registry or data checks still require verification.
+- The loose asset license inventory and exact notice for the separately vendored Tesseract worker remain incomplete. The production dependency audit and the development dependency audit are reported separately.
+- Cloud sync remains a design document. The app has no implemented cloud sync.
 
-## 3. Interactive Forms (AcroForms vs. Dynamic XFA)
-- **AcroForm Flattening:** Standard PDF AcroForm text fields, checkboxes, and radio buttons are fully supported for editing and vector flattening into standard appearance streams (`/AP`).
-- **Dynamic XFA Forms:** Proprietary Adobe XML Forms Architecture (XFA) dynamic templates are rendered in compatibility appearance mode. Because XFA relies on proprietary Adobe script engines, dynamic form script execution is restricted.
+## Human test pass
 
----
-
-## 4. Local AI Layer & Hardware Constraints
-- **Local Ollama Daemon Requirement:** The AI Assistant requires a local Ollama daemon running on `http://127.0.0.1:11434`. If Ollama is not installed, not running, or lacks pulled models, Docly gracefully displays onboarding guidance and automatically activates its heuristic offline fallback mode so study features continue functioning uninterrupted.
-- **VRAM / RAM Sizing:** For large context RAG operations (> 8,000 tokens), local inference speed depends on available GPU VRAM. Machines with < 8GB unified RAM are recommended to use lightweight quantized models such as `llama3.2:1b` or `qwen2.5:1.5b`.
-
----
-
-## 5. Viewport Memory Virtualization
-- **High-Zoom Buffers:** To guarantee that memory consumption stays strictly below 250 MB on documents with 100+ pages at 300% zoom, Docly virtualizes page rendering, retaining only visible pages plus one page buffer above and below. Very rapid continuous scrolling may briefly reveal a skeleton placeholder while the device-pixel canvas buffer renders.
-
----
-
-## 6. Windows Installation & Code Signing
-- **Windows SmartScreen Filter:** Developer and portable release builds (`dist/Docly-Setup-1.0.0.exe` and `dist/Docly-Portable-1.0.0.exe`) are self-packaged without a paid EV (Extended Validation) Code Signing Certificate. Windows Defender SmartScreen may display an "Unknown Publisher" warning on first execution; clicking "More Info" -> "Run Anyway" launches the verified binary normally.
-
----
-
-## 7. Cloud Sync
-- **Implementation Status:** Cloud synchronization is currently an architectural specification documented in [`docs/cloud-sync.md`](./docs/cloud-sync.md). The client operates exclusively in local offline mode.
+- Open from Explorer, use a native file picker and drag a file into the app. Reopen it from Recent and recover it after restarting.
+- Save a modified PDF to a Unicode path, then try an existing locked file. Reopen the result in another PDF viewer and verify form fields, saved text, and signed-PDF confirmation.
+- Use keyboard and a screen reader across dialogs at 125–200% scaling. Move the editor between monitors with different DPI and scroll a large scanned PDF.
+- Install and uninstall the signed release on a clean Windows account. Check file associations and try portable relocation.

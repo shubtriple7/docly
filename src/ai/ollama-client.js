@@ -6,15 +6,19 @@
 
 export class OllamaClient {
   constructor(baseUrl = 'http://127.0.0.1:11434') {
-    this.baseUrl = baseUrl.replace(/\/+$/, '');
+    this.setBaseUrl(baseUrl);
     this.timeoutMs = 30000;
     this.maxRetries = 2;
   }
 
   setBaseUrl(url) {
-    if (url && typeof url === 'string') {
-      this.baseUrl = url.replace(/\/+$/, '');
+    const endpoint = new URL(url);
+    if (endpoint.protocol !== 'http:' ||
+        !['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname) ||
+        endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
+      throw new Error('Ollama must use an HTTP loopback endpoint');
     }
+    this.baseUrl = endpoint.href.replace(/\/+$/, '');
   }
 
   async isOnline() {

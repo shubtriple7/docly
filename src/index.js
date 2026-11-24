@@ -219,6 +219,7 @@ export class DoclyApp {
           if (!result.success) throw new Error(result.error || 'Could not write the PDF');
           active.filePath = target;
           active.isModified = false;
+          this.hub.recordRecent(active);
           this.toasts.show(`Saved ${active.title}`, 'success');
         } catch (error) {
           this.toasts.show(`Save failed: ${error.message}`, 'error');
@@ -1425,33 +1426,13 @@ export class DoclyApp {
     });
 
     this.eventBus.on('file:open-recent', async (fileInfo) => {
-      if (
-        fileInfo.path &&
-        window.electronAPI &&
-        typeof window.electronAPI.readFileBytes === 'function'
-      ) {
-        try {
-          const res = await window.electronAPI.readFileBytes(fileInfo.path);
-          if (res && res.bytes) {
-            await this.openFileFromBytes(fileInfo.name, new Uint8Array(res.bytes), null, fileInfo.path);
-            return;
-          }
-        } catch (err) {
-          console.warn('Could not read recent file:', err);
-        }
+      try {
+        const result = fileInfo.path && await window.electronAPI?.readFileBytes(fileInfo.path);
+        if (!result?.bytes) throw new Error(result?.error || 'The original file is unavailable.');
+        await this.openFileFromBytes(fileInfo.name, new Uint8Array(result.bytes), null, fileInfo.path);
+      } catch (error) {
+        this.toasts.show(`Could not reopen ${fileInfo.name}: ${error.message}`, 'error');
       }
-
-      // If Computer Networks sample PDF and file not found on disk, generate sample in memory
-      if (fileInfo.name && fileInfo.name.includes('Computer_Networks') && typeof window.generateSamplePdf === 'function') {
-        try {
-          const bytes = await window.generateSamplePdf();
-          await this.openFileFromBytes(fileInfo.name, bytes, null, fileInfo.path);
-          return;
-        } catch {}
-      }
-
-      this.tabManager.createDocument(fileInfo.type, fileInfo.name);
-      this.showEditor();
     });
   }
 
@@ -1587,6 +1568,7 @@ export class DoclyApp {
       } catch (err) {
         console.error('PDF render failed:', err);
         this.toasts.show(`Failed to load PDF: ${err.message}`, 'error');
+        return null;
       }
     } else {
       const text = new TextDecoder().decode(bytes);
@@ -1596,35 +1578,20 @@ export class DoclyApp {
       }
       this.toasts.show(`Loaded document ${name}`, 'success');
     }
+    if (filePath) this.hub.recordRecent(doc);
+    return doc;
   }
 
   async openFileFromDisk(file) {
     if (!file) return;
     try {
-      let uint8 = null;
-      const filePath = file.path || null;
-
-      // In Electron, attempt reading directly from filesystem if file.path is available
-      if (filePath && window.electronAPI && typeof window.electronAPI.readFileBytes === 'function') {
-        try {
-          const res = await window.electronAPI.readFileBytes(filePath);
-          if (res && res.bytes) {
-            uint8 = new Uint8Array(res.bytes);
-          }
-        } catch {}
+      const native = await window.electronAPI?.openDroppedFile?.(file);
+      if (native) {
+        await this.openFileFromBytes(native.fileName, new Uint8Array(native.bytes), null, native.filePath);
+        return;
       }
-
-      // Standard HTML5 File API arrayBuffer fallback
-      if (!uint8 && typeof file.arrayBuffer === 'function') {
-        const buf = await file.arrayBuffer();
-        uint8 = new Uint8Array(buf);
-      }
-
-      if (!uint8) {
-        throw new Error('Unable to read dropped or selected file content');
-      }
-
-      await this.openFileFromBytes(file.name, uint8, null, filePath);
+      if (typeof file.arrayBuffer !== 'function') throw new Error('Unable to read selected file content');
+      await this.openFileFromBytes(file.name, new Uint8Array(await file.arrayBuffer()));
     } catch (err) {
       console.error('Error reading disk file:', err);
       this.toasts.show(`Failed to open file: ${err.message}`, 'error');

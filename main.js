@@ -139,7 +139,7 @@ function createWindow() {
   webContents.session.webRequest.onBeforeRequest(({ url }, callback) => {
     const target = new URL(url);
     const local = ['file:', 'blob:', 'data:'].includes(target.protocol) ||
-      (target.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname));
+      (target.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(target.hostname));
     callback({ cancel: !local });
   });
   mainWindow.loadFile(path.join(__dirname, 'index.html'));

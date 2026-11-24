@@ -205,11 +205,13 @@ export class AnnotationManager {
     note.innerHTML = `
       <div style="background: #fbc02d; padding: 4px 8px; font-weight: bold; font-size: 11px; display: flex; justify-content: space-between; align-items: center; cursor: move;">
         <span>Sticky Note</span>
-        <button style="border: none; background: transparent; cursor: pointer; font-size: 14px;" onclick="this.closest('.annot-sticky-note').remove()">&times;</button>
+        <button style="border: none; background: transparent; cursor: pointer; font-size: 14px;" aria-label="Remove sticky note">&times;</button>
       </div>
-      <div contenteditable="true" style="padding: 8px; font-size: 12px; min-height: 40px; outline: none; color: #333;">${text}</div>
+      <div contenteditable="true" style="padding: 8px; font-size: 12px; min-height: 40px; outline: none; color: #333;"></div>
     `;
 
+    note.querySelector('button').addEventListener('click', () => note.remove());
+    note.querySelector('[contenteditable]').textContent = text;
     target.annotLayer.appendChild(note);
     if (this.toasts) this.toasts.show('Sticky note placed on page', 'info', 1500);
   }

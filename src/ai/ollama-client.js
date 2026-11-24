@@ -33,7 +33,7 @@ export class OllamaClient {
   setBaseUrl(url) {
     const endpoint = new URL(url);
     if (endpoint.protocol !== 'http:' ||
-        !['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname) ||
+        !['localhost', '127.0.0.1'].includes(endpoint.hostname) ||
         endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
       throw new Error('Ollama must use an HTTP loopback endpoint');
     }

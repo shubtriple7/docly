@@ -264,7 +264,7 @@ export class DoclyApp {
           }
           const target = await api.saveFileDialog(active.title);
           if (!target || this.getActiveDocument() !== active) return;
-          const bytes = await this.exporter.exportPdf(null, { download: false });
+          const bytes = await this.exporter.exportPdf(null, { download: false, preserveOriginal: true });
           if (!bytes) return;
           const result = await api.saveFileBytes(target, bytes);
           if (!result.success) throw new Error(result.error || 'Could not write the PDF');

@@ -19,6 +19,7 @@ export class PdfViewer {
     this.renderedPages = new Set();
     this.renderingPages = new Set();
     this.renderTasks = new Map();
+    this.renderEpoch = 0;
     this.pageWrappers = new Map();
     this.pageViewports = new Map();
     this.visiblePages = new Set([1]);
@@ -304,6 +305,12 @@ export class PdfViewer {
       throw new Error('PDF.js library is not loaded');
     }
 
+    const epoch = ++this.renderEpoch;
+    this.renderTasks.forEach((task) => task.cancel());
+    this.renderTasks.clear();
+    this.observer?.disconnect();
+    this.observer?.takeRecords();
+    this.pdfDoc = null;
     this.renderedPages.clear();
     this.renderingPages.clear();
     this.pageWrappers.clear();
@@ -314,6 +321,7 @@ export class PdfViewer {
     if (this.container) {
       this.container.innerHTML = '';
     }
+    document.getElementById('editor-stage')?.scrollTo(0, 0);
     this.thumbnailDrawer.clear();
     if (this.formEngine) {
       this.formEngine.clear();
@@ -350,6 +358,7 @@ export class PdfViewer {
     let loadedPdf;
     try {
       loadedPdf = await loadingTask.promise;
+      if (epoch !== this.renderEpoch) return loadedPdf;
       this.pdfDoc = loadedPdf;
     } catch (loadErr) {
       if (loadErr && (loadErr.name === 'PasswordException' || loadErr.message?.includes('password'))) {
@@ -534,10 +543,12 @@ export class PdfViewer {
     if (this.renderedPages.has(pageNum) || this.renderingPages.has(pageNum)) {
       return;
     }
+    const epoch = this.renderEpoch;
     this.renderingPages.add(pageNum);
 
     try {
       const page = existingPage || (await this.pdfDoc.getPage(pageNum));
+      if (epoch !== this.renderEpoch) return;
       const cssScale = this.getEffectiveScale();
       const viewport = page.getViewport({ scale: cssScale });
       this.pageViewports.set(pageNum, viewport);
@@ -615,8 +626,9 @@ export class PdfViewer {
         }
         throw renderErr;
       } finally {
-        this.renderTasks.delete(pageNum);
+        if (this.renderTasks.get(pageNum) === renderTask) this.renderTasks.delete(pageNum);
       }
+      if (epoch !== this.renderEpoch) return;
 
       // Swap out old canvas without flicker
       const oldCanvas = pageWrap.querySelector('canvas');
@@ -645,6 +657,7 @@ export class PdfViewer {
       overlay.style.height = `${cssHeight}px`;
 
       const textContent = await page.getTextContent();
+      if (epoch !== this.renderEpoch) return;
       if (this.textEngine) {
         this.textEngine.buildTextOverlay(
           pageWrap,
@@ -660,6 +673,7 @@ export class PdfViewer {
       // 2. Scan and render interactive AcroForm fields
       if (this.formEngine) {
         const fields = await this.formEngine.scanPageAnnotations(page, pageNum, viewport);
+        if (epoch !== this.renderEpoch) return;
         if (fields && fields.length > 0) {
           this.formEngine.renderFormFieldsOnPage(pageWrap, fields, pageNum);
         }
@@ -679,7 +693,7 @@ export class PdfViewer {
       }
       console.error(`Error rendering PDF page ${pageNum}:`, err);
     } finally {
-      this.renderingPages.delete(pageNum);
+      if (epoch === this.renderEpoch) this.renderingPages.delete(pageNum);
     }
   }
 

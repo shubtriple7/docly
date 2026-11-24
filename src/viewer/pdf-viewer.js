@@ -345,8 +345,10 @@ export class PdfViewer {
       this.showPasswordDialog(updatePassword, reason, dataOrBytes);
     };
 
+    let loadedPdf;
     try {
-      this.pdfDoc = await loadingTask.promise;
+      loadedPdf = await loadingTask.promise;
+      this.pdfDoc = loadedPdf;
     } catch (loadErr) {
       if (loadErr && (loadErr.name === 'PasswordException' || loadErr.message?.includes('password'))) {
         return null;
@@ -394,7 +396,7 @@ export class PdfViewer {
     this.thumbnailDrawer.renderThumbnail(page1, 1);
     this.queueBackgroundThumbnails();
 
-    return this.pdfDoc;
+    return loadedPdf;
   }
 
   showPasswordDialog(updatePasswordCallback, reason, dataOrBytes) {

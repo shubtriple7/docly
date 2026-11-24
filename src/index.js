@@ -1287,17 +1287,7 @@ export class DoclyApp {
         stream.scrollTop = stream.scrollHeight;
       }
 
-      const activeDoc = this.getActiveDocument();
-      let docContext = '';
-      if (activeDoc && activeDoc.type === 'pdf' && this.pdfViewer.pdfDoc) {
-        try {
-          const p1 = await this.pdfViewer.pdfDoc.getPage(1);
-          const tc = await p1.getTextContent();
-          docContext = tc.items.map((i) => i.str).join(' ');
-        } catch {}
-      }
-
-      await this.ai.ask(promptText, docContext, (chunk, full) => {
+      await this.ai.ask(promptText, '', (chunk, full) => {
         if (aContent) {
           aContent.innerHTML = this.ai.formatWithCitations(full);
           if (stream) stream.scrollTop = stream.scrollHeight;
@@ -1410,7 +1400,12 @@ export class DoclyApp {
 
     // Listen to document switched events
     this.eventBus.on('doc:switched', (doc) => {
+      this.ai.activateDocument(doc.id);
       this.onDocumentSwitched(doc);
+    });
+    this.eventBus.on('doc:closed', (documentId) => {
+      this.ai.documentIndexes.delete(documentId);
+      this.ai.activateDocument(this.getActiveDocument()?.id ?? null);
     });
 
     // Jump to page requests
@@ -1568,22 +1563,25 @@ export class DoclyApp {
 
     if (ext === 'pdf') {
       try {
-        await this.pdfViewer.loadDocument(bytes.slice(0), password);
+        const loadedPdf = await this.pdfViewer.loadDocument(bytes.slice(0), password);
+        if (!loadedPdf) return null;
         this.toasts.show(`Loaded ${name}`, 'success');
 
         // Non-blocking background index for RAG chat & citations
         setTimeout(async () => {
-          if (this.pdfViewer.pdfDoc) {
+          if (this.openDocuments.includes(doc)) {
             const pages = [];
-            for (let i = 1; i <= Math.min(this.pdfViewer.pdfDoc.numPages, 40); i++) {
+            for (let i = 1; i <= Math.min(loadedPdf.numPages, 40); i++) {
               try {
-                const p = await this.pdfViewer.pdfDoc.getPage(i);
+                const p = await loadedPdf.getPage(i);
                 const tc = await p.getTextContent();
                 const text = tc.items.map((it) => it.str).join(' ');
                 pages.push({ pageNum: i, text });
               } catch {}
             }
-            await this.ai.indexActiveDocument(pages, doc.fingerprint || name);
+            if (this.openDocuments.includes(doc)) {
+              await this.ai.indexActiveDocument(pages, loadedPdf.fingerprints[0] || name, doc.id);
+            }
           }
         }, 300);
       } catch (err) {

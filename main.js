@@ -1,10 +1,90 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, Notification } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { createHash } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 
 let mainWindow = null;
 let fileToOpenOnStartup = null;
+
+const MAX_DOCUMENT_BYTES = 128 * 1024 * 1024;
+const documentUrl = require('node:url').pathToFileURL(path.join(__dirname, 'index.html')).href;
+const saveGrants = new Map();
+let readGrants;
+
+function requireDocumentFrame(event) {
+  const sender = mainWindow?.webContents;
+  if (!sender || event.sender !== sender || event.senderFrame !== sender.mainFrame ||
+      event.senderFrame.url !== documentUrl) {
+    throw new Error('Unauthorized document request');
+  }
+}
+
+function getReadGrants() {
+  if (!readGrants) {
+    try {
+      const stored = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'document-grants.json'), 'utf8'));
+      readGrants = new Set(Array.isArray(stored) ? stored.filter((name) => typeof name === 'string' && path.isAbsolute(name)) : []);
+    } catch {
+      readGrants = new Set();
+    }
+  }
+  return readGrants;
+}
+
+function authorizeRead(filePath) {
+  const grants = getReadGrants();
+  grants.delete(filePath);
+  grants.add(filePath);
+  if (grants.size > 500) grants.delete(grants.values().next().value);
+  const journal = path.join(app.getPath('userData'), 'document-grants.json');
+  const temp = journal + '.' + randomUUID() + '.tmp';
+  try {
+    fs.writeFileSync(temp, JSON.stringify([...grants]), { flag: 'wx' });
+    fs.renameSync(temp, journal);
+  } finally {
+    fs.rmSync(temp, { force: true });
+  }
+}
+
+function readDocument(filePath) {
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile() || stat.size > MAX_DOCUMENT_BYTES) throw new Error('Unsupported document size or type');
+    const bytes = Buffer.alloc(stat.size);
+    let offset = 0;
+    while (offset < bytes.length) {
+      const count = fs.readSync(fd, bytes, offset, bytes.length - offset, offset);
+      if (!count) break;
+      offset += count;
+    }
+    return new Uint8Array(bytes.subarray(0, offset));
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function openedDocument(selectedPath) {
+  const filePath = fs.realpathSync(selectedPath);
+  const bytes = readDocument(filePath);
+  authorizeRead(filePath);
+  return { filePath, fileName: path.basename(selectedPath), bytes };
+}
+
+function authorizeSave(event, selection) {
+  requireDocumentFrame(event);
+  if (selection.canceled || !selection.filePath) return null;
+  const filePath = path.join(fs.realpathSync(path.dirname(selection.filePath)), path.basename(selection.filePath));
+  for (const [name, expiry] of saveGrants) {
+    if (expiry < Date.now()) saveGrants.delete(name);
+  }
+  saveGrants.set(filePath, Date.now() + 5 * 60 * 1000);
+  return filePath;
+}
+
+function defaultSaveName(name, fallback) {
+  return typeof name === 'string' && name.length <= 255 ? path.basename(name) || fallback : fallback;
+}
 
 // Parse file argument if opened via Windows "Open with..." or double click
 if (process.argv.length >= 2) {
@@ -50,19 +130,14 @@ function createWindow() {
   buildAppMenu();
 
   mainWindow.on('closed', () => {
+    saveGrants.clear();
     mainWindow = null;
   });
 }
 
 function loadFileIntoWindow(win, filePath) {
   try {
-    const data = fs.readFileSync(filePath);
-    const fileName = path.basename(filePath);
-    win.webContents.send('app:open-file', {
-      filePath,
-      fileName,
-      bytes: Array.from(new Uint8Array(data))
-    });
+    win.webContents.send('app:open-file', openedDocument(filePath));
   } catch (err) {
     console.error('Failed to read file:', err);
   }
@@ -221,7 +296,8 @@ function buildAppMenu() {
 }
 
 // IPC Handlers
-ipcMain.handle('dialog:open-document', async () => {
+async function openDocumentDialog(event) {
+  requireDocumentFrame(event);
   const res = await dialog.showOpenDialog(mainWindow, {
     title: 'Open Document in Docly',
     properties: ['openFile'],
@@ -233,24 +309,18 @@ ipcMain.handle('dialog:open-document', async () => {
       { name: 'All Files (*.*)', extensions: ['*'] }
     ]
   });
+  requireDocumentFrame(event);
   if (res.canceled || res.filePaths.length === 0) return null;
-  const filePath = res.filePaths[0];
-  const bytes = fs.readFileSync(filePath);
-  return {
-    filePath,
-    fileName: path.basename(filePath),
-    bytes: Array.from(new Uint8Array(bytes))
-  };
-});
-
-ipcMain.handle('dialog:open-pdf', async () => {
-  return await ipcMain.handlers.get('dialog:open-document')();
-});
+  return openedDocument(res.filePaths[0]);
+}
+ipcMain.handle('dialog:open-document', openDocumentDialog);
+ipcMain.handle('dialog:open-pdf', openDocumentDialog);
 
 ipcMain.handle('dialog:save-document', async (event, defaultName) => {
+  requireDocumentFrame(event);
   const res = await dialog.showSaveDialog(mainWindow, {
     title: 'Save Document As',
-    defaultPath: defaultName || 'Docly_Document.docx',
+    defaultPath: defaultSaveName(defaultName, 'Docly_Document.docx'),
     filters: [
       { name: 'Word Document (*.docx)', extensions: ['docx'] },
       { name: 'Excel Spreadsheet (*.xlsx)', extensions: ['xlsx'] },
@@ -259,21 +329,40 @@ ipcMain.handle('dialog:save-document', async (event, defaultName) => {
       { name: 'Plain Text (*.txt)', extensions: ['txt'] }
     ]
   });
-  return res.canceled ? null : res.filePath;
+  return authorizeSave(event, res);
 });
 
 ipcMain.handle('dialog:save-pdf', async (event, defaultName) => {
+  requireDocumentFrame(event);
   const res = await dialog.showSaveDialog(mainWindow, {
     title: 'Save Edited PDF',
-    defaultPath: defaultName || 'Edited_Document.pdf',
+    defaultPath: defaultSaveName(defaultName, 'Edited_Document.pdf'),
     filters: [{ name: 'PDF Documents', extensions: ['pdf'] }]
   });
-  return res.canceled ? null : res.filePath;
+  return authorizeSave(event, res);
 });
 
-ipcMain.handle('file:save-bytes', async (event, { filePath, bytes }) => {
+ipcMain.handle('file:save-bytes', async (event, payload) => {
   try {
-    fs.writeFileSync(filePath, Buffer.from(bytes));
+    requireDocumentFrame(event);
+    const { filePath, bytes } = payload || {};
+    const expiry = saveGrants.get(filePath);
+    if (!expiry || expiry < Date.now() ||
+        fs.realpathSync(path.dirname(filePath)) !== path.dirname(filePath)) {
+      throw new Error('Choose a destination with Save As first');
+    }
+    if (!(bytes instanceof Uint8Array) || bytes.byteLength > MAX_DOCUMENT_BYTES) {
+      throw new Error('Unsupported document data or size');
+    }
+    const temp = path.join(path.dirname(filePath), '.docly-' + randomUUID() + '.tmp');
+    try {
+      fs.writeFileSync(temp, bytes, { flag: 'wx' });
+      fs.renameSync(temp, filePath);
+    } finally {
+      fs.rmSync(temp, { force: true });
+    }
+    saveGrants.delete(filePath);
+    authorizeRead(filePath);
     return { success: true };
   } catch (err) {
     return { success: false, error: err.message };
@@ -282,8 +371,11 @@ ipcMain.handle('file:save-bytes', async (event, { filePath, bytes }) => {
 
 ipcMain.handle('file:read-bytes', async (event, filePath) => {
   try {
-    const data = fs.readFileSync(filePath);
-    return { success: true, bytes: Array.from(new Uint8Array(data)) };
+    requireDocumentFrame(event);
+    if (!getReadGrants().has(filePath) || fs.realpathSync(filePath) !== filePath) {
+      throw new Error('Select the document again to authorize access');
+    }
+    return { success: true, bytes: readDocument(filePath) };
   } catch (err) {
     return { success: false, error: err.message };
   }

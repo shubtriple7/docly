@@ -157,6 +157,13 @@ export class RibbonBar {
     bindCmd('btn-pdf-mode-edit', 'pdf.mode-edit');
     bindCmd('btn-pdf-mode-highlight', 'pdf.mode-highlight');
     bindCmd('btn-pdf-mode-draw', 'pdf.mode-ink');
+    bindCmd('btn-pdf-ocr', 'pdf.ocr');
+    bindCmd('btn-pdf-highlight-fields', 'pdf.highlight-fields');
+    bindCmd('btn-pdf-signature', 'pdf.signature');
+    bindCmd('btn-pdf-rotate-page', 'pdf.rotate-page');
+    bindCmd('btn-pdf-insert-page', 'pdf.insert-page');
+    bindCmd('btn-pdf-delete-page', 'pdf.delete-page');
+    bindCmd('btn-pdf-merge-pdf', 'pdf.merge-pdf');
     bindCmd('btn-export-pdf', 'pdf.export');
 
     // ── AI & Plugins Tab ──

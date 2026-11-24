@@ -24,8 +24,18 @@ export class PdfViewer {
     this.zoomDebounceTimer = null;
     this.dpiQuery = null;
     this.dpiHandler = null;
+    this.formEngine = null;
+    this.ocrEngine = null;
 
     this.setupEventListeners();
+  }
+
+  setFormEngine(engine) {
+    this.formEngine = engine;
+  }
+
+  setOcrEngine(engine) {
+    this.ocrEngine = engine;
   }
 
   get scale() {
@@ -286,7 +296,7 @@ export class PdfViewer {
     }
   }
 
-  async loadDocument(dataOrBytes) {
+  async loadDocument(dataOrBytes, password = null) {
     if (!window.pdfjsLib) {
       throw new Error('PDF.js library is not loaded');
     }
@@ -302,14 +312,31 @@ export class PdfViewer {
       this.container.innerHTML = '';
     }
     this.thumbnailDrawer.clear();
+    if (this.formEngine) {
+      this.formEngine.clear();
+    }
 
     const loadingTask = window.pdfjsLib.getDocument({
       data: dataOrBytes,
+      password: password || undefined,
       cMapUrl: './vendor/cmaps/',
       cMapPacked: true
     });
 
-    this.pdfDoc = await loadingTask.promise;
+    loadingTask.onPassword = (updatePassword, reason) => {
+      this.showPasswordDialog(updatePassword, reason, dataOrBytes);
+    };
+
+    try {
+      this.pdfDoc = await loadingTask.promise;
+    } catch (loadErr) {
+      if (loadErr && (loadErr.name === 'PasswordException' || loadErr.message?.includes('password'))) {
+        return null;
+      }
+      const recoveredDoc = await this.attemptCorruptPdfRecovery(dataOrBytes);
+      if (recoveredDoc) return recoveredDoc;
+      throw loadErr;
+    }
     const numPages = this.pdfDoc.numPages;
     this.thumbnailDrawer.setTotalPages(numPages);
 
@@ -350,6 +377,110 @@ export class PdfViewer {
     this.queueBackgroundThumbnails();
 
     return this.pdfDoc;
+  }
+
+  showPasswordDialog(updatePasswordCallback, reason, dataOrBytes) {
+    const existing = document.getElementById('pdf-password-modal');
+    if (existing) existing.remove();
+
+    const isIncorrect = reason === 2;
+    const modal = document.createElement('div');
+    modal.className = 'docly-modal-backdrop';
+    modal.id = 'pdf-password-modal';
+    modal.innerHTML = `
+      <div class="docly-modal" style="width: 420px; padding: 24px; box-sizing: border-box;">
+        <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 14px;">
+          <div style="width: 36px; height: 36px; border-radius: 8px; background: rgba(0, 120, 215, 0.1); display: flex; align-items: center; justify-content: center; color: #0078d4;">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+              <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+            </svg>
+          </div>
+          <div>
+            <h3 style="margin: 0; font-size: 16px; font-weight: 600; color: #1e293b;">Password Required</h3>
+            <span style="font-size: 12px; color: #64748b;">This PDF document is encrypted.</span>
+          </div>
+        </div>
+
+        ${isIncorrect ? '<div style="background: #fef2f2; border: 1px solid #fecaca; color: #dc2626; padding: 6px 12px; border-radius: 4px; font-size: 12px; margin-bottom: 12px;">Incorrect password. Please try again.</div>' : ''}
+
+        <div style="margin-bottom: 18px;">
+          <label style="display: block; font-size: 12px; font-weight: 500; color: #475569; margin-bottom: 6px;">Enter Password:</label>
+          <div style="display: flex; gap: 6px;">
+            <input type="password" id="pdf-pwd-input" style="flex: 1; padding: 8px 12px; font-size: 14px; border: 1px solid #cbd5e1; border-radius: 4px; box-sizing: border-box;" autofocus placeholder="Document password">
+            <button id="pdf-pwd-toggle-btn" style="border: 1px solid #cbd5e1; background: #fff; border-radius: 4px; padding: 0 10px; cursor: pointer; color: #64748b;" title="Show/Hide Password">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 8px;">
+          <button id="pdf-pwd-cancel" style="padding: 6px 14px; border: 1px solid #cbd5e1; background: #fff; border-radius: 4px; font-size: 13px; cursor: pointer;">Cancel</button>
+          <button id="pdf-pwd-submit" style="padding: 6px 18px; background: #0078d4; color: #fff; border: none; border-radius: 4px; font-size: 13px; cursor: pointer; font-weight: 500;">Unlock</button>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(modal);
+
+    const input = modal.querySelector('#pdf-pwd-input');
+    const toggle = modal.querySelector('#pdf-pwd-toggle-btn');
+
+    toggle.addEventListener('click', () => {
+      input.type = input.type === 'password' ? 'text' : 'password';
+    });
+
+    const submit = () => {
+      const val = input.value;
+      modal.remove();
+      if (typeof updatePasswordCallback === 'function') {
+        updatePasswordCallback(val);
+      } else {
+        this.loadDocument(dataOrBytes, val);
+      }
+    };
+
+    modal.querySelector('#pdf-pwd-submit').addEventListener('click', submit);
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') submit();
+      else if (e.key === 'Escape') modal.remove();
+    });
+
+    modal.querySelector('#pdf-pwd-cancel').addEventListener('click', () => {
+      modal.remove();
+    });
+
+    input.focus();
+  }
+
+  async attemptCorruptPdfRecovery(dataOrBytes) {
+    try {
+      const PDFLib = window.PDFLib || (await import('../../vendor/pdf-lib.min.js'));
+      const { PDFDocument } = PDFLib;
+      const repairedDoc = await PDFDocument.load(dataOrBytes, { ignoreEncryption: true });
+      const repairedBytes = await repairedDoc.save();
+
+      console.log('PDF successfully sanitized and repaired via pdf-lib!');
+      const recoveredPdfDoc = await window.pdfjsLib.getDocument({
+        data: repairedBytes,
+        cMapUrl: './vendor/cmaps/',
+        cMapPacked: true
+      }).promise;
+
+      this.pdfDoc = recoveredPdfDoc;
+      const toastEl = document.querySelector('.toast-container');
+      if (toastEl) {
+        const t = document.createElement('div');
+        t.className = 'docly-toast success';
+        t.textContent = 'Damaged PDF file was automatically repaired.';
+        toastEl.appendChild(t);
+        setTimeout(() => t.remove(), 3000);
+      }
+      return recoveredPdfDoc;
+    } catch (recErr) {
+      console.error('PDF recovery could not repair document:', recErr);
+      return null;
+    }
   }
 
   async renderPageOnDemand(pageNum, existingPage = null) {
@@ -477,6 +608,21 @@ export class PdfViewer {
           viewport,
           page
         );
+      }
+
+      // 2. Scan and render interactive AcroForm fields
+      if (this.formEngine) {
+        const fields = await this.formEngine.scanPageAnnotations(page, pageNum, viewport);
+        if (fields && fields.length > 0) {
+          this.formEngine.renderFormFieldsOnPage(pageWrap, fields, pageNum);
+        }
+      }
+
+      // 3. Check for scanned document (page 1 has no text items)
+      if (pageNum === 1 && (!textContent || !textContent.items || textContent.items.length === 0)) {
+        if (this.ocrEngine) {
+          this.ocrEngine.showOcrPromptBanner(this.pdfDoc);
+        }
       }
 
       this.renderedPages.add(pageNum);

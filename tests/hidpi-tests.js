@@ -30,6 +30,10 @@ app.whenReady().then(async () => {
     }
   });
 
+  win.webContents.on('console-message', (e, lvl, msg) => {
+    console.log('[Renderer Console]', msg);
+  });
+
   const results = [];
   function report(name, passed, details = '') {
     results.push({ name, passed, details });

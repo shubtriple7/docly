@@ -113,6 +113,7 @@ export class AiRouter {
             const up = await this.ollama.isOnline();
             if (up) return { success: true };
           }
+          return { success: false, error: 'Ollama started but did not become ready.' };
         }
         return res;
       } catch (err) {

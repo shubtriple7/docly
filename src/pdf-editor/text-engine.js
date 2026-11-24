@@ -15,6 +15,8 @@ export class TextEngine {
     this.eventBus = eventBus;
     this.activeEditors = new Map();
     this.paragraphs = new Map(); // pageNum -> Array of paragraph objects
+    this.lastActiveBlock = null;
+    this.spellcheckEnabled = false;
   }
 
   buildTextOverlay(pageWrap, overlay, canvas, textContent, pageNum, viewport, page) {
@@ -270,6 +272,7 @@ export class TextEngine {
     clientY
   ) {
     if (block.classList.contains('editing')) return;
+    this.lastActiveBlock = block;
     block.classList.add('editing');
     block.innerHTML = '';
 
@@ -281,21 +284,29 @@ export class TextEngine {
     });
 
     const currentVal = block.dataset.currentText || originalText;
+    const activeFamily = block.dataset.primaryFamily || line.fontMeta.primaryFamily;
+    const activeStack = block.dataset.fontFamily || line.fontMeta.fontFamily;
+    const activeSizePx = parseFloat(block.dataset.fontSizePx) || line.fontSizePx;
+    const activeWeight = block.dataset.fontWeight || line.fontMeta.fontWeight;
+    const activeStyle = block.dataset.fontStyle || line.fontMeta.fontStyle;
+    const activeColor = block.dataset.sampledText || sampledText;
+    const activeBg = block.dataset.sampledBg || sampledBg;
 
     // In-place contenteditable element matching baseline & metrics
     const editor = document.createElement('div');
     editor.className = 'inline-text-editor';
     editor.contentEditable = 'true';
-    editor.spellcheck = false;
+    editor.spellcheck = this.spellcheckEnabled;
     editor.textContent = currentVal;
 
-    editor.style.fontFamily = `"${line.fontMeta.primaryFamily}", ${line.fontMeta.fontFamily}`;
-    editor.style.fontSize = `${line.fontSizePx}px`;
-    editor.style.fontWeight = line.fontMeta.fontWeight;
-    editor.style.fontStyle = line.fontMeta.fontStyle;
+    editor.style.fontFamily = `"${activeFamily}", ${activeStack}`;
+    editor.style.fontSize = `${activeSizePx}px`;
+    editor.style.fontWeight = activeWeight;
+    editor.style.fontStyle = activeStyle;
     editor.style.letterSpacing = line.letterSpacingPx ? `${line.letterSpacingPx}px` : 'normal';
-    editor.style.color = sampledText;
-    editor.style.backgroundColor = sampledBg;
+    editor.style.color = activeColor;
+    editor.style.backgroundColor = activeBg;
+    if (block.dataset.textDecoration) editor.style.textDecoration = block.dataset.textDecoration;
     editor.style.lineHeight = `${Math.round(line.height)}px`;
     editor.style.whiteSpace = 'pre';
     editor.style.outline = 'none';
@@ -406,7 +417,7 @@ export class TextEngine {
       maskManager = new MaskManager(overlay, this.store);
     }
 
-    if (newText !== origText) {
+    if (newText !== origText || block.dataset.formatDirty === 'true') {
       // Re-measure width with new text
       const newWidth = MetricMatcher.measureWidth(
         newText,
@@ -567,5 +578,141 @@ export class TextEngine {
         }
       }
     }
+  }
+
+  /**
+   * Apply Home ribbon formatting to the active/last-edited PDF line block.
+   */
+  applyFormatting(action, value = null) {
+    const block =
+      document.querySelector('.text-edit-block.editing') ||
+      (this.lastActiveBlock && this.lastActiveBlock.isConnected ? this.lastActiveBlock : null);
+    if (!block) return false;
+
+    const editor = block.querySelector('.inline-text-editor');
+    let dirty = false;
+
+    switch (action) {
+      case 'bold': {
+        const nextBold = !(block.dataset.fontWeight === '700' || block.dataset.fontWeight === 'bold');
+        block.dataset.fontWeight = nextBold ? '700' : '400';
+        if (editor) editor.style.fontWeight = block.dataset.fontWeight;
+        dirty = true;
+        break;
+      }
+      case 'italic': {
+        const nextItalic = block.dataset.fontStyle !== 'italic';
+        block.dataset.fontStyle = nextItalic ? 'italic' : 'normal';
+        if (editor) editor.style.fontStyle = block.dataset.fontStyle;
+        dirty = true;
+        break;
+      }
+      case 'underline': {
+        const hasU = (block.dataset.textDecoration || '').includes('underline');
+        block.dataset.textDecoration = hasU ? 'none' : 'underline';
+        if (editor) editor.style.textDecoration = block.dataset.textDecoration;
+        dirty = true;
+        break;
+      }
+      case 'strike': {
+        const hasS = (block.dataset.textDecoration || '').includes('line-through');
+        block.dataset.textDecoration = hasS ? 'none' : 'line-through';
+        if (editor) editor.style.textDecoration = block.dataset.textDecoration;
+        dirty = true;
+        break;
+      }
+      case 'font-family': {
+        if (value) {
+          const primary = String(value).split(',')[0].replace(/['"]/g, '').trim();
+          block.dataset.primaryFamily = primary;
+          block.dataset.fontFamily = String(value);
+          if (editor) editor.style.fontFamily = `"${primary}", ${value}`;
+          dirty = true;
+        }
+        break;
+      }
+      case 'font-size': {
+        const pt = parseFloat(value);
+        if (pt > 0) {
+          const curPt = parseFloat(block.dataset.pdfFontSize) || 12;
+          const curPx = parseFloat(block.dataset.fontSizePx) || 15;
+          const scale = curPx / curPt;
+          block.dataset.pdfFontSize = String(pt);
+          block.dataset.fontSizePx = String(pt * scale);
+          if (editor) editor.style.fontSize = `${pt * scale}px`;
+          dirty = true;
+        }
+        break;
+      }
+      case 'font-grow':
+      case 'font-shrink': {
+        const delta = action === 'font-grow' ? 2 : -2;
+        const curPt = parseFloat(block.dataset.pdfFontSize) || 12;
+        const curPx = parseFloat(block.dataset.fontSizePx) || 15;
+        const scale = curPx / curPt;
+        const nextPt = Math.max(6, Math.min(72, curPt + delta));
+        block.dataset.pdfFontSize = String(nextPt);
+        block.dataset.fontSizePx = String(nextPt * scale);
+        if (editor) editor.style.fontSize = `${nextPt * scale}px`;
+        dirty = true;
+        break;
+      }
+      case 'text-color': {
+        if (value) {
+          block.dataset.sampledText = value;
+          if (editor) editor.style.color = value;
+          dirty = true;
+        }
+        break;
+      }
+      case 'highlight-color': {
+        if (value) {
+          block.dataset.sampledBg = value;
+          if (editor) editor.style.backgroundColor = value;
+          dirty = true;
+        }
+        break;
+      }
+      case 'clear': {
+        block.dataset.fontWeight = '400';
+        block.dataset.fontStyle = 'normal';
+        block.dataset.textDecoration = 'none';
+        if (editor) {
+          editor.style.fontWeight = '400';
+          editor.style.fontStyle = 'normal';
+          editor.style.textDecoration = 'none';
+        }
+        dirty = true;
+        break;
+      }
+      case 'align-left':
+      case 'align-center':
+      case 'align-right':
+      case 'align-justify': {
+        const align = action.replace('align-', '');
+        block.style.textAlign = align;
+        if (editor) editor.style.textAlign = align;
+        dirty = true;
+        break;
+      }
+      default:
+        return false;
+    }
+
+    if (dirty) {
+      block.dataset.formatDirty = 'true';
+      if (!editor) {
+        const text = block.dataset.currentText || block.dataset.originalText || '';
+        this.commitTextChange(block, text);
+      }
+    }
+    return true;
+  }
+
+  setSpellcheck(enabled) {
+    this.spellcheckEnabled = Boolean(enabled);
+    document.querySelectorAll('.inline-text-editor').forEach((el) => {
+      el.spellcheck = this.spellcheckEnabled;
+    });
   }
 }

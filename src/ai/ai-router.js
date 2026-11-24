@@ -15,6 +15,7 @@
 import { globalOllamaClient } from './ollama-client.js';
 import { DocumentIndexer } from './document-indexer.js';
 import { FloatingSelectionMenu } from './floating-menu.js';
+import { showInputModal } from '../ui/input-modal.js';
 
 export class AiRouter {
   constructor(eventBus) {
@@ -502,7 +503,13 @@ Do NOT fabricate citations. Use concise, clear explanations.`;
     const pullBtn = document.getElementById('btn-ollama-pull');
     if (pullBtn) {
       pullBtn.onclick = async () => {
-        const modelName = prompt('Enter Ollama model name to pull (e.g. llama3.2, mistral, deepseek-r1:8b):', 'llama3.2');
+        const modelName = await showInputModal({
+          title: 'Pull Local Ollama Model',
+          label: 'Model name (e.g. llama3.2, mistral, deepseek-r1:8b):',
+          placeholder: 'llama3.2',
+          defaultValue: 'llama3.2',
+          confirmText: 'Download'
+        });
         if (modelName && modelName.trim()) {
           const statusText = document.getElementById('ollama-status-text');
           if (statusText) statusText.textContent = `Pulling ${modelName}...`;

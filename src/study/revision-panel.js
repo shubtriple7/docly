@@ -5,6 +5,8 @@
  * Exports to PDF (revision sheet), Markdown (.md), and Anki Flashcard Deck (CSV).
  */
 
+import { showInputModal } from '../ui/input-modal.js';
+
 export class RevisionPanel {
   constructor(studyManager, store, eventBus, toasts = null) {
     this.study = studyManager;
@@ -258,12 +260,17 @@ export class RevisionPanel {
     });
 
     listWrap.querySelectorAll('.btn-card-edit').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
+      btn.addEventListener('click', async (e) => {
         e.stopPropagation();
         const hlId = btn.getAttribute('data-hl-id');
         const hl = this.study.getAllHighlights().find((h) => h.id === hlId);
         if (hl) {
-          const newNote = prompt('Edit study note:', hl.note || '');
+          const newNote = await showInputModal({
+            title: 'Edit Study Note',
+            label: 'Note:',
+            defaultValue: hl.note || '',
+            confirmText: 'Save'
+          });
           if (newNote !== null) {
             this.study.updateHighlight(hlId, { note: newNote });
           }

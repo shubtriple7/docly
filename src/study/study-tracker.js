@@ -5,6 +5,7 @@
  */
 
 import { globalStudyStore } from '../core/study-store.js';
+import { showInputModal } from '../ui/input-modal.js';
 
 export class StudyTracker {
   constructor(store, eventBus, toasts = null) {
@@ -399,10 +400,21 @@ export class StudyTracker {
       menu.remove();
     });
 
-    menu.querySelector('#pomo-act-cfg').addEventListener('click', () => {
+    menu.querySelector('#pomo-act-cfg').addEventListener('click', async () => {
       menu.remove();
-      const newWork = prompt('Focus duration (minutes):', this.workMinutes);
-      const newBreak = prompt('Break duration (minutes):', this.breakMinutes);
+      const newWork = await showInputModal({
+        title: 'Pomodoro Settings',
+        label: 'Focus duration (minutes):',
+        defaultValue: String(this.workMinutes),
+        confirmText: 'Next'
+      });
+      if (newWork === null) return;
+      const newBreak = await showInputModal({
+        title: 'Pomodoro Settings',
+        label: 'Break duration (minutes):',
+        defaultValue: String(this.breakMinutes),
+        confirmText: 'Apply'
+      });
       if (newWork) this.workMinutes = parseInt(newWork, 10) || 25;
       if (newBreak) this.breakMinutes = parseInt(newBreak, 10) || 5;
       this.resetPomodoro();

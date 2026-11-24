@@ -392,9 +392,10 @@ export class PdfViewer {
 
     for (let p = 1; p <= numPages; p++) {
       const pageWrap = document.createElement('div');
-      pageWrap.className = 'a4-page-sheet pdf-page-sheet';
+      pageWrap.className = 'a4-page-sheet pdf-page-sheet pdf-page-wrapper';
       pageWrap.id = `pdf-page-${p}`;
       pageWrap.dataset.pageNum = String(p);
+      pageWrap.dataset.pageNumber = String(p);
       pageWrap.style.width = `${cssW}px`;
       pageWrap.style.minHeight = `${cssH}px`;
       pageWrap.style.padding = '0';
@@ -553,7 +554,7 @@ export class PdfViewer {
   }
 
   async renderPageOnDemand(pageNum, existingPage = null) {
-    if (this.renderedPages.has(pageNum) || this.renderingPages.has(pageNum)) {
+    if (!this.pdfDoc || this.renderedPages.has(pageNum) || this.renderingPages.has(pageNum)) {
       return;
     }
     const epoch = this.renderEpoch;
@@ -700,6 +701,7 @@ export class PdfViewer {
       }
 
       this.renderedPages.add(pageNum);
+      this.eventBus.emit('page:rendered', { pageNum, pageWrapper: pageWrap, scale: cssScale });
     } catch (err) {
       if (err && (err.name === 'RenderingCancelledException' || err.message?.includes('cancel'))) {
         return;

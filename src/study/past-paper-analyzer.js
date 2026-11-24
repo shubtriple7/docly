@@ -6,6 +6,7 @@
  */
 
 import { globalStudyStore } from '../core/study-store.js';
+import { showInputModal } from '../ui/input-modal.js';
 
 export const STOP_WORDS = new Set([
   'the', 'is', 'at', 'which', 'on', 'what', 'explain', 'describe', 'discuss',
@@ -535,10 +536,15 @@ export class PastPaperAnalyzer {
     const bindTableActions = () => {
       // Rename topic button
       modal.querySelectorAll('.btn-rename-topic').forEach((btn) => {
-        btn.onclick = () => {
+        btn.onclick = async () => {
           const idx = parseInt(btn.getAttribute('data-idx'), 10);
           const current = this.clusteredTopics[idx]?.topicName || '';
-          const newName = prompt('Enter new topic title:', current);
+          const newName = await showInputModal({
+            title: 'Rename Topic',
+            label: 'New topic title:',
+            defaultValue: current,
+            confirmText: 'Rename'
+          });
           if (newName && newName.trim()) {
             this.renameTopic(idx, newName.trim());
             refreshTable();
@@ -567,7 +573,7 @@ export class PastPaperAnalyzer {
 
       // Edit question button
       modal.querySelectorAll('.btn-edit-question').forEach((btn) => {
-        btn.onclick = () => {
+        btn.onclick = async () => {
           const qId = btn.getAttribute('data-qid');
           let currentQ = null;
           for (const t of this.clusteredTopics) {
@@ -576,9 +582,19 @@ export class PastPaperAnalyzer {
           }
           if (!currentQ) return;
 
-          const newText = prompt('Edit question text:', currentQ.text);
+          const newText = await showInputModal({
+            title: 'Edit Question',
+            label: 'Question text:',
+            defaultValue: currentQ.text,
+            confirmText: 'Next'
+          });
           if (newText !== null && newText.trim()) {
-            const newMarks = prompt('Edit marks allocated:', currentQ.marks);
+            const newMarks = await showInputModal({
+              title: 'Edit Question Marks',
+              label: 'Marks allocated:',
+              defaultValue: String(currentQ.marks || 5),
+              confirmText: 'Save'
+            });
             this.editQuestion(qId, { text: newText.trim(), marks: Number(newMarks) || currentQ.marks });
             refreshTable();
             if (this.toasts) this.toasts.show('Question updated', 'success', 1200);

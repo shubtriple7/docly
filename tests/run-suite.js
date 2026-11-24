@@ -12,7 +12,7 @@ const acceptance = [
   'phase3.5-hardening-tests.js', 'phase4-tests.js', 'phase5-tests.js',
   'hidpi-tests.js', 'contract-tests.js', 'open-and-drag-drop-tests.js'
 ];
-const nodeTests = new Set(['regression-ai-01.js', 'regression-qa-01.js', 'regression-sec-04.js', 'regression-sec-07.js']);
+const nodeTests = new Set(['regression-ai-01.js', 'regression-qa-01.js', 'regression-qa-05.js', 'regression-sec-04.js', 'regression-sec-07.js']);
 const regression = fs.readdirSync(testDir).filter((name) => /^regression-.*\.js$/.test(name) && !['regression-rel-04.js', 'regression-rel-07.js'].includes(name));
 const all = [...acceptance, ...regression];
 

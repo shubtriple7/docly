@@ -1,6 +1,7 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, Notification } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const { createHash } = require('node:crypto');
 
 let mainWindow = null;
 let fileToOpenOnStartup = null;
@@ -358,10 +359,16 @@ ipcMain.handle('system:get-userdata-path', async () => {
 });
 
 // ── EMBEDDING CACHE PER DOCUMENT FINGERPRINT ──
+function getEmbeddingCachePath(fingerprint) {
+  if (typeof fingerprint !== 'string' || !fingerprint.trim() || fingerprint.length > 1024) {
+    throw new TypeError('Invalid document fingerprint');
+  }
+  const filename = createHash('sha256').update(fingerprint).digest('hex') + '.json';
+  return path.join(app.getPath('userData'), 'embeddings', filename);
+}
 ipcMain.handle('store:get-embeddings', async (event, fingerprint) => {
   try {
-    const embeddingsDir = path.join(app.getPath('userData'), 'embeddings');
-    const filePath = path.join(embeddingsDir, `${fingerprint}.json`);
+    const filePath = getEmbeddingCachePath(fingerprint);
     if (fs.existsSync(filePath)) {
       return JSON.parse(fs.readFileSync(filePath, 'utf-8'));
     }
@@ -373,12 +380,16 @@ ipcMain.handle('store:get-embeddings', async (event, fingerprint) => {
 
 ipcMain.handle('store:save-embeddings', async (event, { fingerprint, data }) => {
   try {
-    const embeddingsDir = path.join(app.getPath('userData'), 'embeddings');
-    if (!fs.existsSync(embeddingsDir)) {
-      fs.mkdirSync(embeddingsDir, { recursive: true });
+    const filePath = getEmbeddingCachePath(fingerprint);
+    if (!Array.isArray(data) || data.some((vector) => !Array.isArray(vector) || vector.some((v) => !Number.isFinite(v)))) {
+      throw new TypeError('Invalid embedding vectors');
     }
-    const filePath = path.join(embeddingsDir, `${fingerprint}.json`);
-    fs.writeFileSync(filePath, JSON.stringify(data), 'utf-8');
+    const content = JSON.stringify(data);
+    if (Buffer.byteLength(content, 'utf8') > 32 * 1024 * 1024) {
+      throw new RangeError('Embedding cache entry exceeds 32 MiB');
+    }
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, content, 'utf-8');
     return { success: true };
   } catch (err) {
     console.warn('Failed saving embeddings cache:', err);

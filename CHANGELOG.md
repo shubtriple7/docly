@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-24 - End-to-End Office Suite, Contract Verification Gate & Font Antialiasing Parity
+### Added
+- Complete Office Editor Suite across all 4 document formats:
+  - DOCX Engine (`src/docx-editor/docx-editor.js`): formatting, font sizing, line spacing, alignment, 3x3 table insertion, SVG shapes, images, page breaks, header/footer, word count dialog.
+  - XLSX Engine (`src/ui/spreadsheet-grid.js`): formula parser (=SUM, =AVERAGE, =MIN, =MAX, =COUNT, =IF), column/row insertion & deletion, sorting (A-Z, Z-A), interactive SVG chart generator (Bar, Line, Pie), CSV import/export.
+  - PPTX Engine (`src/presentation/presentation-editor.js`): slide deck lifecycle (add, duplicate, delete, reorder), shapes, text boxes, images, speaker notes, and fullscreen slideshow presentation mode.
+  - PDF Engine (`src/pdf-editor/`): annotations (shapes, images, text boxes, sticky notes, signatures, stamps, highlights), page management (rotate, duplicate, delete, insert blank, extract, merge).
+- Centralized `CommandRegistry` (`src/core/command-registry.js`): 65 registered actions with command dispatcher, enabled states, disabled reason tooltips, undo/redo integration, and DOM auto-binding.
+- End-to-End Contract Verification Gate (`tests/contract-tests.js`): 8/8 comprehensive automated tests passing with zero failures, 0 dead buttons across the entire UI, and 0 Unicode emojis (100% SVG icons).
+- Grayscale Font Antialiasing Parity on Committed Text Overlays: eliminated Windows ClearType subpixel chromatic fringing (red/blue edge artifacts) by applying `-webkit-font-smoothing: antialiased; transform: translateZ(0); opacity: 0.999;` to `.edited-text-mask`, matching the native grayscale antialiasing of PDF.js `<canvas>`.
+- Root Cause Investigation & Visual Proof: generated side-by-side comparison artifacts (`font_difference_side_by_side.png`) proving serif font parity (Tinos 400 Regular matching AnthropicSerifPrint) and baseline alignment.
+
+
 ## [0.4.1] - 2026-11-24 - Hi-DPI Ground-Truth SSIM, Horizontal Overflow Fix & Hardening Suite
 ### Added
 - 16-Combination Matrix Verification: Guaranteed `canvas.width == round(cssWidth * DPR)` across all 16 permutations of Zoom (50%, 100%, 200%, 300%) and DPR (1.0, 1.25, 1.5, 2.0) with zero pixel discrepancy.

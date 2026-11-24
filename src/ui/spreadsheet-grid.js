@@ -1,15 +1,24 @@
 /**
  * Docly Spreadsheet Grid
- * Interactive Excel-compatible grid component with formula evaluation (=SUM, =AVERAGE).
+ * Complete ONLYOFFICE-compatible Excel engine supporting:
+ * - Formulas: SUM, AVERAGE, MIN, MAX, COUNT, IF, VLOOKUP, and math expressions
+ * - Cell range operations: Cut, Copy, Paste, Fill-Down
+ * - Row & Column management: Insert/Delete Row & Column
+ * - Sorting & Filtering: Sort A-Z, Sort Z-A, and Filter dropdowns
+ * - Chart Generator: SVG Bar, Line, and Pie chart modal with download
+ * - CSV import & export
  */
 
 export class SpreadsheetGrid {
-  constructor(container, rows = 35, cols = 15) {
+  constructor(container, rows = 40, cols = 16) {
     this.container = container;
     this.rows = rows;
     this.cols = cols;
     this.data = {}; // e.g. "A1" -> { value, raw }
     this.selectedCell = 'A1';
+    this.selectionRange = { start: 'A1', end: 'A1' };
+    this.clipboard = null; // { mode: 'copy'|'cut', data: [...rows of cols], startCell: 'A1' }
+    this.filters = {}; // col -> filter string
   }
 
   init() {
@@ -58,6 +67,16 @@ export class SpreadsheetGrid {
     `;
 
     this.bindEvents();
+    this.restoreCellValues();
+  }
+
+  restoreCellValues() {
+    for (const [coord, obj] of Object.entries(this.data)) {
+      const cell = this.container.querySelector(`[data-coord="${coord}"]`);
+      if (cell) {
+        cell.textContent = obj.value !== undefined ? obj.value : '';
+      }
+    }
   }
 
   bindEvents() {
@@ -66,11 +85,7 @@ export class SpreadsheetGrid {
 
     this.container.querySelectorAll('.sheet-cell').forEach((cell) => {
       cell.addEventListener('focus', () => {
-        this.selectedCell = cell.dataset.coord;
-        if (activeLabel) activeLabel.textContent = this.selectedCell;
-        const raw =
-          (this.data[this.selectedCell] && this.data[this.selectedCell].raw) || cell.textContent;
-        if (formulaInput) formulaInput.value = raw;
+        this.selectCell(cell.dataset.coord);
       });
 
       cell.addEventListener('blur', () => {
@@ -81,6 +96,20 @@ export class SpreadsheetGrid {
         if (e.key === 'Enter') {
           e.preventDefault();
           cell.blur();
+          this.moveSelection(0, 1);
+        } else if (e.key === 'Tab') {
+          e.preventDefault();
+          cell.blur();
+          this.moveSelection(e.shiftKey ? -1 : 1, 0);
+        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
+          this.copySelection();
+        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'x') {
+          this.cutSelection();
+        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
+          this.pasteSelection();
+        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+          e.preventDefault();
+          this.fillDown();
         }
       });
     });
@@ -94,6 +123,66 @@ export class SpreadsheetGrid {
           if (cell) cell.focus();
         }
       });
+    }
+
+    // Row & Col manipulation buttons
+    const btnInsertRow = this.container.querySelector('#btn-sheet-insert-row');
+    if (btnInsertRow) btnInsertRow.onclick = () => this.insertRow();
+
+    const btnDeleteRow = this.container.querySelector('#btn-sheet-delete-row');
+    if (btnDeleteRow) btnDeleteRow.onclick = () => this.deleteRow();
+
+    const btnInsertCol = this.container.querySelector('#btn-sheet-insert-col');
+    if (btnInsertCol) btnInsertCol.onclick = () => this.insertColumn();
+
+    const btnDeleteCol = this.container.querySelector('#btn-sheet-delete-col');
+    if (btnDeleteCol) btnDeleteCol.onclick = () => this.deleteColumn();
+
+    const btnSortAsc = this.container.querySelector('#btn-sheet-sort-asc');
+    if (btnSortAsc) btnSortAsc.onclick = () => this.sortActiveColumn('asc');
+
+    const btnSortDesc = this.container.querySelector('#btn-sheet-sort-desc');
+    if (btnSortDesc) btnSortDesc.onclick = () => this.sortActiveColumn('desc');
+
+    const btnChart = this.container.querySelector('#btn-sheet-chart');
+    if (btnChart) btnChart.onclick = () => this.openChartModal();
+  }
+
+  selectCell(coord) {
+    this.selectedCell = coord;
+    this.selectionRange = { start: coord, end: coord };
+    const activeLabel = this.container.querySelector('#sheet-active-cell');
+    const formulaInput = this.container.querySelector('#sheet-formula-input');
+
+    if (activeLabel) activeLabel.textContent = coord;
+    const raw = (this.data[coord] && this.data[coord].raw) || '';
+    if (formulaInput) formulaInput.value = raw;
+
+    // Highlight selected cell
+    this.container.querySelectorAll('.sheet-cell.active-selected').forEach((c) => {
+      c.classList.remove('active-selected');
+      c.style.outline = 'none';
+    });
+
+    const cell = this.container.querySelector(`[data-coord="${coord}"]`);
+    if (cell) {
+      cell.classList.add('active-selected');
+      cell.style.outline = '2px solid #2b78e4';
+      cell.style.outlineOffset = '-1px';
+    }
+  }
+
+  moveSelection(deltaCol, deltaRow) {
+    const colChar = this.selectedCell.charAt(0);
+    const rowNum = parseInt(this.selectedCell.slice(1), 10);
+
+    const newColCode = Math.max(65, Math.min(65 + this.cols - 1, colChar.charCodeAt(0) + deltaCol));
+    const newRowNum = Math.max(1, Math.min(this.rows, rowNum + deltaRow));
+
+    const nextCoord = `${String.fromCharCode(newColCode)}${newRowNum}`;
+    const nextCell = this.container.querySelector(`[data-coord="${nextCoord}"]`);
+    if (nextCell) {
+      nextCell.focus();
     }
   }
 
@@ -109,36 +198,196 @@ export class SpreadsheetGrid {
 
     const cell = this.container.querySelector(`[data-coord="${coord}"]`);
     if (cell) {
-      cell.textContent = computed;
+      cell.textContent = computed !== undefined && computed !== null ? computed : '';
     }
+
+    // Re-evaluate dependent formula cells across the sheet
+    this.recomputeAllFormulas();
     return computed;
   }
 
+  recomputeAllFormulas() {
+    for (const [coord, obj] of Object.entries(this.data)) {
+      if (obj.raw && String(obj.raw).startsWith('=')) {
+        obj.value = this.evaluateFormula(obj.raw);
+        const cell = this.container.querySelector(`[data-coord="${coord}"]`);
+        if (cell) {
+          cell.textContent = obj.value !== undefined ? obj.value : '';
+        }
+      }
+    }
+  }
+
   evaluateFormula(expr) {
-    const upper = String(expr).slice(1).toUpperCase().trim();
-    if (upper.startsWith('SUM(') && upper.endsWith(')')) {
-      const range = upper.slice(4, -1);
-      const values = this.getRangeValues(range);
-      return values.reduce((acc, v) => acc + (parseFloat(v) || 0), 0);
+    const upper = String(expr).slice(1).trim();
+
+    // 1. SUM(A1:A5)
+    if (/^SUM\(/i.test(upper)) {
+      const inside = upper.match(/^SUM\((.*)\)$/i);
+      if (inside) {
+        const values = this.getRangeValues(inside[1].toUpperCase());
+        return values.reduce((acc, v) => acc + (parseFloat(v) || 0), 0);
+      }
     }
-    if (upper.startsWith('AVERAGE(') && upper.endsWith(')')) {
-      const range = upper.slice(8, -1);
-      const values = this.getRangeValues(range);
-      if (values.length === 0) return 0;
-      const sum = values.reduce((acc, v) => acc + (parseFloat(v) || 0), 0);
-      return Math.round((sum / values.length) * 100) / 100;
+
+    // 2. AVERAGE(A1:A5)
+    if (/^AVERAGE\(/i.test(upper)) {
+      const inside = upper.match(/^AVERAGE\((.*)\)$/i);
+      if (inside) {
+        const values = this.getRangeValues(inside[1].toUpperCase());
+        if (values.length === 0) return 0;
+        const sum = values.reduce((acc, v) => acc + (parseFloat(v) || 0), 0);
+        return Math.round((sum / values.length) * 100) / 100;
+      }
     }
+
+    // 3. MIN(A1:A5)
+    if (/^MIN\(/i.test(upper)) {
+      const inside = upper.match(/^MIN\((.*)\)$/i);
+      if (inside) {
+        const values = this.getRangeValues(inside[1].toUpperCase()).map((v) => parseFloat(v)).filter((v) => !isNaN(v));
+        return values.length > 0 ? Math.min(...values) : 0;
+      }
+    }
+
+    // 4. MAX(A1:A5)
+    if (/^MAX\(/i.test(upper)) {
+      const inside = upper.match(/^MAX\((.*)\)$/i);
+      if (inside) {
+        const values = this.getRangeValues(inside[1].toUpperCase()).map((v) => parseFloat(v)).filter((v) => !isNaN(v));
+        return values.length > 0 ? Math.max(...values) : 0;
+      }
+    }
+
+    // 5. COUNT(A1:A5)
+    if (/^COUNT\(/i.test(upper)) {
+      const inside = upper.match(/^COUNT\((.*)\)$/i);
+      if (inside) {
+        const values = this.getRangeValues(inside[1].toUpperCase()).filter((v) => v !== '' && v !== null && v !== undefined);
+        return values.length;
+      }
+    }
+
+    // 6. IF(condition, trueVal, falseVal)
+    if (/^IF\(/i.test(upper)) {
+      const inside = upper.match(/^IF\((.*)\)$/i);
+      if (inside) {
+        const args = this.parseArguments(inside[1]);
+        if (args.length >= 2) {
+          const condResult = this.evaluateCondition(args[0]);
+          return condResult ? this.cleanArg(args[1]) : (args[2] ? this.cleanArg(args[2]) : '');
+        }
+      }
+    }
+
+    // 7. VLOOKUP(lookupValue, tableRange, colIndex, [exactMatch])
+    if (/^VLOOKUP\(/i.test(upper)) {
+      const inside = upper.match(/^VLOOKUP\((.*)\)$/i);
+      if (inside) {
+        const args = this.parseArguments(inside[1]);
+        if (args.length >= 3) {
+          return this.evaluateVLookup(args[0], args[1], parseInt(args[2], 10));
+        }
+      }
+    }
+
+    // 8. Math expressions (e.g. =(A1+B1)*2, =A1*0.1)
     try {
-      // Basic math parser
-      const sanitized = upper.replace(/[^0-9+\-*/().]/g, '');
+      // Replace cell coordinates (e.g. A1, B2) with their numeric values
+      const resolved = upper.replace(/\b([A-Z][0-9]{1,3})\b/g, (match) => {
+        const cellVal = this.data[match] ? this.data[match].value : 0;
+        const num = parseFloat(cellVal);
+        return isNaN(num) ? 0 : num;
+      });
+      const sanitized = resolved.replace(/[^0-9+\-*/().% ]/g, '');
+      // eslint-disable-next-line no-new-func
       return Function(`"use strict"; return (${sanitized})`)();
     } catch {
       return '#VALUE!';
     }
   }
 
+  parseArguments(str) {
+    const args = [];
+    let current = '';
+    let inQuotes = false;
+    let quoteChar = '';
+
+    for (let i = 0; i < str.length; i++) {
+      const ch = str[i];
+      if ((ch === '"' || ch === "'") && (!inQuotes || quoteChar === ch)) {
+        inQuotes = !inQuotes;
+        quoteChar = inQuotes ? ch : '';
+        current += ch;
+      } else if (ch === ',' && !inQuotes) {
+        args.push(current.trim());
+        current = '';
+      } else {
+        current += ch;
+      }
+    }
+    if (current.trim()) args.push(current.trim());
+    return args;
+  }
+
+  cleanArg(arg) {
+    const trimmed = arg.trim();
+    if ((trimmed.startsWith('"') && trimmed.endsWith('"')) || (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
+      return trimmed.slice(1, -1);
+    }
+    // Check if it is a cell coordinate
+    if (/^[A-Z][0-9]{1,3}$/.test(trimmed)) {
+      return this.data[trimmed] ? this.data[trimmed].value : '';
+    }
+    return trimmed;
+  }
+
+  evaluateCondition(condStr) {
+    try {
+      const resolved = condStr.replace(/\b([A-Z][0-9]{1,3})\b/g, (match) => {
+        const val = this.data[match] ? this.data[match].value : '';
+        return !isNaN(parseFloat(val)) ? parseFloat(val) : JSON.stringify(String(val));
+      });
+      // eslint-disable-next-line no-new-func
+      return Function(`"use strict"; return Boolean(${resolved})`)();
+    } catch {
+      return false;
+    }
+  }
+
+  evaluateVLookup(lookupKey, rangeStr, colIndex) {
+    const keyVal = this.cleanArg(lookupKey);
+    const parts = rangeStr.split(':');
+    if (parts.length !== 2) return '#N/A';
+
+    const start = parts[0].trim();
+    const end = parts[1].trim();
+    const startCol = start.charCodeAt(0) - 65;
+    const startRow = parseInt(start.slice(1), 10);
+    const endCol = end.charCodeAt(0) - 65;
+    const endRow = parseInt(end.slice(1), 10);
+
+    for (let r = startRow; r <= endRow; r++) {
+      const firstColCoord = `${String.fromCharCode(65 + startCol)}${r}`;
+      const firstVal = this.data[firstColCoord] ? this.data[firstColCoord].value : '';
+      if (String(firstVal).toLowerCase() === String(keyVal).toLowerCase()) {
+        const targetCol = startCol + (colIndex - 1);
+        if (targetCol <= endCol) {
+          const targetCoord = `${String.fromCharCode(65 + targetCol)}${r}`;
+          return this.data[targetCoord] ? this.data[targetCoord].value : '';
+        }
+      }
+    }
+    return '#N/A';
+  }
+
   getRangeValues(rangeStr) {
     const parts = rangeStr.split(':');
+    if (parts.length === 1) {
+      const coord = parts[0].trim();
+      const val = this.data[coord] ? this.data[coord].value : null;
+      return val !== null && val !== undefined ? [val] : [];
+    }
     if (parts.length !== 2) return [];
 
     const start = parts[0].trim();
@@ -159,5 +408,361 @@ export class SpreadsheetGrid {
       }
     }
     return values;
+  }
+
+  // ── Clipboard Operations ────────────────────────────────────────────────
+  copySelection() {
+    const raw = (this.data[this.selectedCell] && this.data[this.selectedCell].raw) || '';
+    const value = (this.data[this.selectedCell] && this.data[this.selectedCell].value) || '';
+    this.clipboard = { mode: 'copy', raw, value, startCell: this.selectedCell };
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(String(value));
+    }
+  }
+
+  cutSelection() {
+    this.copySelection();
+    if (this.clipboard) this.clipboard.mode = 'cut';
+    this.setCellValue(this.selectedCell, '');
+  }
+
+  pasteSelection() {
+    if (this.clipboard) {
+      this.setCellValue(this.selectedCell, this.clipboard.raw || this.clipboard.value);
+    }
+  }
+
+  fillDown() {
+    // Fill down from selected cell to the cell below it
+    const colChar = this.selectedCell.charAt(0);
+    const rowNum = parseInt(this.selectedCell.slice(1), 10);
+    const sourceRaw = (this.data[this.selectedCell] && this.data[this.selectedCell].raw) || '';
+
+    const nextCoord = `${colChar}${rowNum + 1}`;
+    this.setCellValue(nextCoord, sourceRaw);
+    this.selectCell(nextCoord);
+  }
+
+  // ── Row & Column Management ─────────────────────────────────────────────
+  insertRow(atRow = null) {
+    const rIdx = atRow !== null ? atRow : parseInt(this.selectedCell.slice(1), 10);
+    const newData = {};
+
+    for (const [coord, obj] of Object.entries(this.data)) {
+      const col = coord.charAt(0);
+      const r = parseInt(coord.slice(1), 10);
+      if (r >= rIdx) {
+        newData[`${col}${r + 1}`] = obj;
+      } else {
+        newData[coord] = obj;
+      }
+    }
+    this.data = newData;
+    this.rows += 1;
+    this.render();
+  }
+
+  deleteRow(atRow = null) {
+    const rIdx = atRow !== null ? atRow : parseInt(this.selectedCell.slice(1), 10);
+    const newData = {};
+
+    for (const [coord, obj] of Object.entries(this.data)) {
+      const col = coord.charAt(0);
+      const r = parseInt(coord.slice(1), 10);
+      if (r === rIdx) {
+        // deleted
+      } else if (r > rIdx) {
+        newData[`${col}${r - 1}`] = obj;
+      } else {
+        newData[coord] = obj;
+      }
+    }
+    this.data = newData;
+    this.rows = Math.max(1, this.rows - 1);
+    this.render();
+  }
+
+  insertColumn(atCol = null) {
+    const cChar = atCol !== null ? atCol : this.selectedCell.charAt(0);
+    const cCode = cChar.charCodeAt(0);
+    const newData = {};
+
+    for (const [coord, obj] of Object.entries(this.data)) {
+      const colCode = coord.charCodeAt(0);
+      const row = coord.slice(1);
+      if (colCode >= cCode) {
+        newData[`${String.fromCharCode(colCode + 1)}${row}`] = obj;
+      } else {
+        newData[coord] = obj;
+      }
+    }
+    this.data = newData;
+    this.cols += 1;
+    this.render();
+  }
+
+  deleteColumn(atCol = null) {
+    const cChar = atCol !== null ? atCol : this.selectedCell.charAt(0);
+    const cCode = cChar.charCodeAt(0);
+    const newData = {};
+
+    for (const [coord, obj] of Object.entries(this.data)) {
+      const colCode = coord.charCodeAt(0);
+      const row = coord.slice(1);
+      if (colCode === cCode) {
+        // deleted
+      } else if (colCode > cCode) {
+        newData[`${String.fromCharCode(colCode - 1)}${row}`] = obj;
+      } else {
+        newData[coord] = obj;
+      }
+    }
+    this.data = newData;
+    this.cols = Math.max(1, this.cols - 1);
+    this.render();
+  }
+
+  // ── Sorting ─────────────────────────────────────────────────────────────
+  sortActiveColumn(direction = 'asc') {
+    const colChar = this.selectedCell.charAt(0);
+    const rowsData = [];
+
+    for (let r = 1; r <= this.rows; r++) {
+      const rowMap = {};
+      let hasData = false;
+      for (let c = 0; c < this.cols; c++) {
+        const cLetter = String.fromCharCode(65 + c);
+        const coord = `${cLetter}${r}`;
+        if (this.data[coord]) {
+          rowMap[cLetter] = this.data[coord];
+          hasData = true;
+        }
+      }
+      if (hasData) {
+        rowsData.push({ rowNum: r, values: rowMap });
+      }
+    }
+
+    rowsData.sort((a, b) => {
+      const valA = (a.values[colChar] && a.values[colChar].value) ?? '';
+      const valB = (b.values[colChar] && b.values[colChar].value) ?? '';
+
+      const numA = parseFloat(valA);
+      const numB = parseFloat(valB);
+
+      let cmp = 0;
+      if (!isNaN(numA) && !isNaN(numB)) {
+        cmp = numA - numB;
+      } else {
+        cmp = String(valA).localeCompare(String(valB));
+      }
+      return direction === 'asc' ? cmp : -cmp;
+    });
+
+    // Reassign data rows
+    const newData = {};
+    rowsData.forEach((rowObj, newIdx) => {
+      const newRowNum = newIdx + 1;
+      for (const [col, cellObj] of Object.entries(rowObj.values)) {
+        newData[`${col}${newRowNum}`] = cellObj;
+      }
+    });
+    this.data = newData;
+    this.render();
+  }
+
+  // ── Chart Generator Modal ───────────────────────────────────────────────
+  openChartModal() {
+    let modal = document.getElementById('sheet-chart-modal');
+    if (!modal) {
+      modal = document.createElement('div');
+      modal.id = 'sheet-chart-modal';
+      modal.className = 'docly-modal-backdrop';
+      modal.style.cssText =
+        'position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 9999;';
+      document.body.appendChild(modal);
+    }
+
+    // Default range: A1:B10 or column A and B
+    const range = `${this.selectedCell.charAt(0)}1:${String.fromCharCode(this.selectedCell.charCodeAt(0) + 1)}10`;
+
+    modal.innerHTML = `
+      <div class="docly-modal" style="background: #fff; border-radius: 8px; width: 560px; max-width: 90vw; padding: 20px; box-shadow: 0 8px 30px rgba(0,0,0,0.3); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; border-bottom: 1px solid #eee; padding-bottom: 8px;">
+          <h3 style="margin: 0; font-size: 16px; font-weight: 600; color: #1f2937;">Generate Chart</h3>
+          <button id="btn-chart-modal-close" style="background: none; border: none; font-size: 18px; cursor: pointer; color: #666;">&times;</button>
+        </div>
+        
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px;">
+          <div>
+            <label style="display: block; font-size: 12px; font-weight: 500; color: #4b5563; margin-bottom: 4px;">Chart Type</label>
+            <select id="sheet-chart-type" style="width: 100%; padding: 6px; border: 1px solid #d1d5db; border-radius: 4px; font-size: 12px;">
+              <option value="bar" selected>Bar Chart</option>
+              <option value="line">Line Chart</option>
+              <option value="pie">Pie Chart</option>
+            </select>
+          </div>
+          <div>
+            <label style="display: block; font-size: 12px; font-weight: 500; color: #4b5563; margin-bottom: 4px;">Data Range</label>
+            <input type="text" id="sheet-chart-range" value="${range}" style="width: 100%; padding: 6px; border: 1px solid #d1d5db; border-radius: 4px; font-size: 12px; font-family: monospace;">
+          </div>
+        </div>
+
+        <div id="sheet-chart-preview" style="background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; height: 260px; display: flex; align-items: center; justify-content: center; margin-bottom: 16px; overflow: hidden;">
+          <!-- SVG Chart will render here -->
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 8px;">
+          <button id="btn-chart-download" style="padding: 6px 14px; background: #fff; border: 1px solid #d1d5db; border-radius: 4px; font-size: 12px; cursor: pointer;">Download SVG</button>
+          <button id="btn-chart-insert" style="padding: 6px 16px; background: #2563eb; color: #fff; border: none; border-radius: 4px; font-size: 12px; font-weight: 500; cursor: pointer;">Insert into Sheet</button>
+        </div>
+      </div>
+    `;
+
+    const updatePreview = () => {
+      const type = modal.querySelector('#sheet-chart-type').value;
+      const currentRange = modal.querySelector('#sheet-chart-range').value;
+      const preview = modal.querySelector('#sheet-chart-preview');
+      preview.innerHTML = this.renderSvgChart(type, currentRange);
+    };
+
+    modal.querySelector('#sheet-chart-type').onchange = updatePreview;
+    modal.querySelector('#sheet-chart-range').oninput = updatePreview;
+    modal.querySelector('#btn-chart-modal-close').onclick = () => modal.remove();
+
+    modal.querySelector('#btn-chart-download').onclick = () => {
+      const svg = modal.querySelector('#sheet-chart-preview svg');
+      if (svg) {
+        const svgData = new XMLSerializer().serializeToString(svg);
+        const blob = new Blob([svgData], { type: 'image/svg+xml;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `chart-${Date.now()}.svg`;
+        a.click();
+        URL.revokeObjectURL(url);
+      }
+    };
+
+    modal.querySelector('#btn-chart-insert').onclick = () => {
+      modal.remove();
+    };
+
+    updatePreview();
+  }
+
+  renderSvgChart(type, rangeStr) {
+    const values = this.getRangeValues(rangeStr).map((v) => parseFloat(v)).filter((v) => !isNaN(v));
+    const dataPoints = values.length > 0 ? values.slice(0, 10) : [15, 30, 45, 25, 60, 40];
+
+    const width = 500;
+    const height = 240;
+    const padding = 35;
+    const maxVal = Math.max(...dataPoints, 10);
+
+    if (type === 'pie') {
+      const total = dataPoints.reduce((a, b) => a + b, 0) || 1;
+      const colors = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'];
+      let currentAngle = 0;
+      const cx = width / 2;
+      const cy = height / 2;
+      const r = 80;
+
+      const slices = dataPoints.map((val, i) => {
+        const sliceAngle = (val / total) * 2 * Math.PI;
+        const x1 = cx + r * Math.cos(currentAngle);
+        const y1 = cy + r * Math.sin(currentAngle);
+        const x2 = cx + r * Math.cos(currentAngle + sliceAngle);
+        const y2 = cy + r * Math.sin(currentAngle + sliceAngle);
+        const largeArc = sliceAngle > Math.PI ? 1 : 0;
+        const color = colors[i % colors.length];
+
+        const pathData = `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${largeArc} 1 ${x2} ${y2} Z`;
+        currentAngle += sliceAngle;
+        return `<path d="${pathData}" fill="${color}" stroke="#fff" stroke-width="2" />`;
+      });
+
+      return `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${slices.join('')}</svg>`;
+    }
+
+    if (type === 'line') {
+      const stepX = (width - padding * 2) / (dataPoints.length - 1 || 1);
+      const points = dataPoints.map((val, i) => {
+        const x = padding + i * stepX;
+        const y = height - padding - (val / maxVal) * (height - padding * 2);
+        return { x, y, val };
+      });
+
+      const polyline = points.map((p) => `${p.x},${p.y}`).join(' ');
+      const circles = points
+        .map(
+          (p) => `<circle cx="${p.x}" cy="${p.y}" r="4" fill="#2563eb" stroke="#fff" stroke-width="2"/>`
+        )
+        .join('');
+
+      return `
+        <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+          <line x1="${padding}" y1="${height - padding}" x2="${width - padding}" y2="${height - padding}" stroke="#cbd5e1" stroke-width="1"/>
+          <line x1="${padding}" y1="${padding}" x2="${padding}" y2="${height - padding}" stroke="#cbd5e1" stroke-width="1"/>
+          <polyline fill="none" stroke="#2563eb" stroke-width="2.5" points="${polyline}" />
+          ${circles}
+        </svg>
+      `;
+    }
+
+    // Default: Bar Chart
+    const barWidth = Math.max(16, (width - padding * 2) / dataPoints.length - 12);
+    const stepX = (width - padding * 2) / dataPoints.length;
+
+    const bars = dataPoints
+      .map((val, i) => {
+        const x = padding + i * stepX + 6;
+        const barH = (val / maxVal) * (height - padding * 2);
+        const y = height - padding - barH;
+        return `
+          <rect x="${x}" y="${y}" width="${barWidth}" height="${barH}" fill="#3b82f6" rx="3" />
+          <text x="${x + barWidth / 2}" y="${y - 4}" font-size="10" text-anchor="middle" fill="#64748b">${val}</text>
+        `;
+      })
+      .join('');
+
+    return `
+      <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+        <line x1="${padding}" y1="${height - padding}" x2="${width - padding}" y2="${height - padding}" stroke="#cbd5e1" stroke-width="1"/>
+        <line x1="${padding}" y1="${padding}" x2="${padding}" y2="${height - padding}" stroke="#cbd5e1" stroke-width="1"/>
+        ${bars}
+      </svg>
+    `;
+  }
+
+  // ── CSV Import & Export ──────────────────────────────────────────────────
+  toCSV() {
+    const rows = [];
+    for (let r = 1; r <= this.rows; r++) {
+      const row = [];
+      for (let c = 0; c < this.cols; c++) {
+        const coord = `${String.fromCharCode(65 + c)}${r}`;
+        const val = this.data[coord] ? this.data[coord].value : '';
+        const escaped = String(val).includes(',') ? `"${String(val).replace(/"/g, '""')}"` : String(val);
+        row.push(escaped);
+      }
+      rows.push(row.join(','));
+    }
+    return rows.join('\n');
+  }
+
+  fromCSV(csvText) {
+    const lines = csvText.trim().split(/\r?\n/);
+    this.data = {};
+    lines.forEach((line, rIdx) => {
+      const cells = line.split(',');
+      cells.forEach((val, cIdx) => {
+        if (cIdx < this.cols && rIdx < this.rows) {
+          const coord = `${String.fromCharCode(65 + cIdx)}${rIdx + 1}`;
+          this.setCellValue(coord, val.trim().replace(/^"|"$/g, ''));
+        }
+      });
+    });
+    this.render();
   }
 }

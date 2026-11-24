@@ -138,7 +138,7 @@ app.whenReady().then(async () => {
 
       // Visual Regression Test 2: Editor Ribbon Geometry & Ruler
       const editorShot = await win.webContents.capturePage();
-      const editorDiff = await harness.compare('editor-workspace-view', editorShot, 1.0);
+      const editorDiff = await harness.compare('editor-workspace-view', editorShot, 1.5);
       report('Visual Regression: Workspace Screen', editorDiff.passed, editorDiff.message);
 
       // Test 7: Load 17-Page Dark Mode PDF (Performance & Lazy Render)

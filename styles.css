@@ -58,6 +58,10 @@
 }
 .edited-text-mask {
   box-sizing: border-box;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  transform: translateZ(0);
+  opacity: 0.999;
 }
 @font-face {
   font-family: 'Arimo';
@@ -1822,4 +1826,44 @@ body[data-app-view="editor"] #editor-view {
   font-weight: 600;
   color: #666;
   text-align: center;
+}
+
+/* ── Disabled Button & Command Registry States ────────────────────────── */
+button.disabled,
+.ribbon-btn.disabled,
+.tool-btn.disabled {
+  opacity: 0.38 !important;
+  cursor: not-allowed !important;
+  filter: grayscale(80%);
+}
+
+/* ── Presentation & Slides Styles ─────────────────────────────────────── */
+#presentation-container {
+  width: 100%;
+  min-height: calc(100vh - 160px);
+  display: flex;
+  justify-content: center;
+}
+
+#presentation-container.hidden {
+  display: none !important;
+}
+
+.docly-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10000;
+  backdrop-filter: blur(2px);
+}
+
+.docly-modal {
+  background: #ffffff;
+  border-radius: 8px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.25);
+  border: 1px solid #d9dbe0;
+  overflow: hidden;
 }

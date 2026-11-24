@@ -683,6 +683,11 @@
               </div>
             </div>
 
+            <!-- MODE 4: Presentation Slides (PPTX style) -->
+            <div id="presentation-container" class="hidden">
+              <div id="presentation-mount"></div>
+            </div>
+
           </div><!-- /paper-viewport -->
         </section>
 
@@ -763,10 +768,10 @@
           <span>Back to document</span>
         </button>
         <div class="file-menu-items">
-          <button class="file-menu-item active" data-file-tab="saveas">Save As / Export</button>
-          <button class="file-menu-item" data-file-tab="info">Document Info</button>
-          <button class="file-menu-item" data-file-tab="print">Print</button>
-          <button class="file-menu-item" data-file-tab="settings">Settings</button>
+          <button class="file-menu-item active" id="btn-file-tab-saveas" data-file-tab="saveas">Save As / Export</button>
+          <button class="file-menu-item" id="btn-file-tab-info" data-file-tab="info">Document Info</button>
+          <button class="file-menu-item" id="btn-file-tab-print" data-file-tab="print">Print</button>
+          <button class="file-menu-item" id="btn-file-tab-settings" data-file-tab="settings">Settings</button>
           <button class="file-menu-item" id="btn-file-close-doc">Close Document</button>
         </div>
       </div>

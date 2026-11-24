@@ -209,15 +209,15 @@ app.whenReady().then(async () => {
         (async () => {
           const bytes = new Uint8Array(${JSON.stringify(serifPdfBytes)});
           await window.docly.openFileFromBytes('Computer Networks Revision Notes for Repeated Questions.pdf', bytes);
-          await new Promise(r => setTimeout(r, 600));
+          await new Promise(r => setTimeout(r, 1500));
         })()
       `);
 
       const serifTest = await win.webContents.executeJavaScript(`
         (async () => {
           const blocks = Array.from(document.querySelectorAll('.text-edit-block'));
-          const titleLine1 = blocks.find(b => (b.dataset.currentText || '').includes('Computer Networks: Revision Notes for'));
-          const titleLine2 = blocks.find(b => (b.dataset.currentText || '').includes('Repeated Questions'));
+          const titleLine1 = blocks.find(b => (b.dataset.currentText || '').trim() === 'Computer Networks: Revision Notes for');
+          const titleLine2 = blocks.find(b => (b.dataset.currentText || '').trim() === 'Repeated Questions');
 
           if (!titleLine1 || !titleLine2) {
             return { found: false };
@@ -238,7 +238,7 @@ app.whenReady().then(async () => {
           const mask = document.querySelector('[data-mask-for="' + titleLine2.id + '"]');
           const maskFont = mask ? mask.style.fontFamily : '';
           const maskWeight = mask ? mask.style.fontWeight : '';
-          const isSerif = maskFont.includes('Tinos') || maskFont.includes('serif');
+          const isSerif = maskFont.includes('Tinos');
 
           return {
             found: true,

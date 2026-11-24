@@ -54,11 +54,14 @@ export function renderEditedRun(run, target) {
     mask.style.whiteSpace = 'pre';
     mask.style.textRendering = 'geometricPrecision';
     mask.style.webkitFontSmoothing = 'antialiased';
+    mask.style.opacity = '0.999';
     mask.style.pointerEvents = 'none';
-    mask.style.zIndex = '5';
+    mask.style.zIndex = '12';
     if (run.rotationDeg && Math.abs(run.rotationDeg) > 0.5) {
-      mask.style.transform = `rotate(${-run.rotationDeg}deg)`;
+      mask.style.transform = `rotate(${-run.rotationDeg}deg) translateZ(0)`;
       mask.style.transformOrigin = '0 0';
+    } else {
+      mask.style.transform = 'translateZ(0)';
     }
     mask.textContent = run.text;
     target.container.appendChild(mask);

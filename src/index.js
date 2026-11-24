@@ -990,6 +990,22 @@ export class DoclyApp {
         this.revisionPanel.exportAnkiDeck();
       }
     });
+
+    this.commands.register('study.flashcards', {
+      name: 'Review Study Flashcards (SM-2)',
+      category: 'Study',
+      run: () => {
+        this.quizEngine.startFlashcardReview();
+      }
+    });
+
+    this.commands.register('study.tag-settings', {
+      name: 'Customize Study Tags & Colors',
+      category: 'Study',
+      run: () => {
+        this.revisionPanel.showTagSettingsModal();
+      }
+    });
   }
 
   downloadBlob(blob, filename) {

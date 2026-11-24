@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, dialog, ipcMain } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, Notification } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -278,6 +278,75 @@ ipcMain.handle('file:read-bytes', async (event, filePath) => {
   } catch (err) {
     return { success: false, error: err.message };
   }
+});
+
+// ── STUDY DATA ATOMIC PERSISTENCE (Electron userData JSON Store) ──
+const getStudyStorePaths = () => {
+  const userDataDir = app.getPath('userData');
+  return {
+    storePath: path.join(userDataDir, 'docly_study_store.json'),
+    backupPath: path.join(userDataDir, 'docly_study_store.bak'),
+    tempPath: path.join(userDataDir, 'docly_study_store.tmp'),
+    userDataDir
+  };
+};
+
+ipcMain.handle('store:get-study-data', async () => {
+  const { storePath, backupPath } = getStudyStorePaths();
+  try {
+    if (fs.existsSync(storePath)) {
+      const raw = fs.readFileSync(storePath, 'utf-8');
+      return JSON.parse(raw);
+    }
+  } catch (err) {
+    console.warn('Primary study store unreadable, attempting backup recovery:', err);
+    try {
+      if (fs.existsSync(backupPath)) {
+        const raw = fs.readFileSync(backupPath, 'utf-8');
+        return JSON.parse(raw);
+      }
+    } catch (bakErr) {
+      console.warn('Backup study store also unreadable:', bakErr);
+    }
+  }
+  return null;
+});
+
+ipcMain.handle('store:save-study-data', async (event, data) => {
+  const { storePath, backupPath, tempPath } = getStudyStorePaths();
+  try {
+    const content = JSON.stringify(data, null, 2);
+    // 1. Write to temp file
+    fs.writeFileSync(tempPath, content, 'utf-8');
+    // 2. Atomic rename to target store
+    fs.renameSync(tempPath, storePath);
+    // 3. Create backup copy
+    fs.copyFileSync(storePath, backupPath);
+    return { success: true };
+  } catch (err) {
+    console.error('Failed saving study data atomically:', err);
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('system:notify', async (event, { title, body }) => {
+  try {
+    if (Notification.isSupported()) {
+      new Notification({
+        title: title || 'Docly Notification',
+        body: body || '',
+        silent: false
+      }).show();
+      return { success: true };
+    }
+  } catch (err) {
+    console.warn('Notification error:', err);
+  }
+  return { success: false };
+});
+
+ipcMain.handle('system:get-userdata-path', async () => {
+  return app.getPath('userData');
 });
 
 // App lifecycle

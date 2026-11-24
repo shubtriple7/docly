@@ -45,7 +45,7 @@ export class PdfExporter {
     return this.exportDocument(activeDoc.pdfBytes, activeDoc.edits || {}, name);
   }
 
-  async exportDocument(pdfBytes, editsMap, outputFileName = 'edited_document.pdf') {
+  async exportDocument(pdfBytes, editsMap, outputFileName = 'edited_document.pdf', options = {}) {
     const PDFLib = window.PDFLib;
     if (!PDFLib) {
       throw new Error('pdf-lib is not available in window.');
@@ -217,9 +217,11 @@ export class PdfExporter {
       }
     }
 
-    // 4. Bake Study Highlights onto Pages
+    // 4. Export Study Highlights onto Pages (Real ISO 32000-1 /Highlight annotations or flattened)
     if (activeDoc && Array.isArray(activeDoc.highlights) && activeDoc.highlights.length > 0) {
-      const { rgb } = PDFLib;
+      const { rgb, PDFName, PDFString } = PDFLib;
+      const shouldFlatten = (typeof options !== 'undefined' && options && options.flattenAnnotations === true);
+
       function hexToRgb(hex) {
         let c = (hex || '#ffeb3b').replace('#', '');
         if (c.length === 3) c = c.split('').map((x) => x + x).join('');
@@ -236,17 +238,50 @@ export class PdfExporter {
         if (pageIdx < 0 || pageIdx >= pages.length) continue;
         const page = pages[pageIdx];
         const color = hexToRgb(hl.color || '#ffeb3b');
-        try {
-          page.drawRectangle({
-            x: hl.pdfX,
-            y: hl.pdfY,
-            width: hl.pdfWidth,
-            height: hl.pdfHeight,
-            color: rgb(color.r, color.g, color.b),
-            opacity: 0.35
-          });
-        } catch (hlErr) {
-          console.warn('Error drawing highlight on exported page:', hlErr);
+
+        if (shouldFlatten) {
+          try {
+            page.drawRectangle({
+              x: hl.pdfX,
+              y: hl.pdfY,
+              width: hl.pdfWidth,
+              height: hl.pdfHeight,
+              color: rgb(color.r, color.g, color.b),
+              opacity: 0.38
+            });
+          } catch (hlErr) {
+            console.warn('Error drawing flattened highlight on exported page:', hlErr);
+          }
+        } else {
+          try {
+            const llx = Number(hl.pdfX);
+            const lly = Number(hl.pdfY);
+            const urx = Number(hl.pdfX + hl.pdfWidth);
+            const ury = Number(hl.pdfY + hl.pdfHeight);
+            const quadPoints = [llx, ury, urx, ury, llx, lly, urx, lly];
+
+            const annotDict = pdfDoc.context.obj({
+              Type: 'Annot',
+              Subtype: 'Highlight',
+              Rect: [llx, lly, urx, ury],
+              QuadPoints: quadPoints,
+              C: [color.r, color.g, color.b],
+              CA: 0.4,
+              Contents: PDFString.of(hl.note || hl.text || ''),
+              T: PDFString.of(hl.tag || 'Highlight'),
+              F: 4
+            });
+
+            const annotRef = pdfDoc.context.register(annotDict);
+            let annots = page.node.Annots();
+            if (!annots) {
+              annots = pdfDoc.context.obj([]);
+              page.node.set(PDFName.of('Annots'), annots);
+            }
+            annots.push(annotRef);
+          } catch (annotErr) {
+            console.warn('Error creating /Highlight annotation on exported page:', annotErr);
+          }
         }
       }
     }

@@ -5,6 +5,8 @@
  * topic frequency ranking, interactive table UI with page jumps, and CSV/PDF export.
  */
 
+import { globalStudyStore } from '../core/study-store.js';
+
 export const STOP_WORDS = new Set([
   'the', 'is', 'at', 'which', 'on', 'what', 'explain', 'describe', 'discuss',
   'define', 'with', 'and', 'for', 'from', 'in', 'of', 'to', 'a', 'an', 'by',
@@ -12,6 +14,22 @@ export const STOP_WORDS = new Set([
   'diagram', 'example', 'marks', 'question', 'following', 'briefly', 'calculate',
   'differentiate', 'compare', 'illustrate', 'determine', 'any', 'two', 'three'
 ]);
+
+function parseMarks(rawStr) {
+  if (!rawStr) return 5;
+  rawStr = rawStr.trim();
+  if (rawStr.includes('=')) {
+    const parts = rawStr.split('=');
+    const last = parseInt(parts[parts.length - 1], 10);
+    if (!isNaN(last) && last > 0) return last;
+  }
+  if (rawStr.includes('+')) {
+    const sum = rawStr.split('+').reduce((acc, part) => acc + (parseInt(part, 10) || 0), 0);
+    if (sum > 0) return sum;
+  }
+  const val = parseInt(rawStr, 10);
+  return isNaN(val) ? 5 : val;
+}
 
 export class PastPaperAnalyzer {
   constructor(store, eventBus, toasts = null) {
@@ -59,22 +77,24 @@ export class PastPaperAnalyzer {
 
     // Cluster extracted questions using TF-IDF and Cosine Similarity
     this.clusteredTopics = this.clusterQuestions(this.extractedQuestions);
+    this.applyUserEdits();
     return this.clusteredTopics;
   }
 
   /**
    * Extracts questions and allocated marks from text using regex heuristics.
+   * Handles multi-line questions, sub-parts (a)(b)(c), multiple mark formats [5 Marks], [10M], (10), [2+3=5].
    */
   extractQuestionsFromText(text, paperName, pageNum) {
     const questions = [];
     if (!text || text.trim().length === 0) return questions;
 
     // Pattern for question starts:
-    // e.g. "Q1.", "Q 2(a)", "Question 3.", "1.", "2.", "(a)", "(b)"
-    const qPattern = /(?:^|\n|[\.\]\)]\s*|\s{2,})(?:Q(?:uestion)?\.?\s*(\d+[a-z]?|\([a-z\d]+\))|(\d+)\.\s+)/gim;
+    // e.g. "Q1.", "Q 2(a)", "Question 3.", "1.", "2.", "(a)", "(b)", "Part A"
+    const qPattern = /(?:^|\n|[\.\]\)]\s*|\s{2,})(?:Q(?:uestion)?\.?\s*(\d+[a-z]?|\([a-z\d]+\))|(\d+)\.\s+|(?:\(([a-d])\)\s+))/gim;
     // Pattern for mark annotations:
-    // e.g. "[5 Marks]", "[10M]", "(5 Marks)", "[5]", "(10)"
-    const marksPattern = /(?:\[\s*(\d+)\s*(?:marks?|m)?\s*\]|\(\s*(\d+)\s*(?:marks?|m)\s*\))/i;
+    // e.g. "[5 Marks]", "[10M]", "(5 Marks)", "[5]", "(10)", "[2+3=5]", "(2+3)"
+    const marksPattern = /(?:\[\s*([0-9\+\=]+)\s*(?:marks?|m)?\s*\]|\(\s*([0-9\+\=]+)\s*(?:marks?|m)\s*\))/i;
 
     const matches = [];
     let match;
@@ -82,7 +102,7 @@ export class PastPaperAnalyzer {
       const qStartOffset = match[0].search(/[a-z0-9]/i);
       matches.push({
         index: match.index + (qStartOffset !== -1 ? qStartOffset : 0),
-        qNum: match[1] || match[2] || `Q`
+        qNum: match[1] || match[2] || (match[3] ? `(${match[3]})` : `Q`)
       });
     }
 
@@ -91,12 +111,12 @@ export class PastPaperAnalyzer {
       const paragraphs = text.split(/\n\s*\n/).filter((p) => p.trim().length > 30);
       paragraphs.forEach((p, idx) => {
         const mMatch = p.match(marksPattern);
-        const marks = mMatch ? parseInt(mMatch[1] || mMatch[2], 10) : 5;
+        const marks = mMatch ? parseMarks(mMatch[1] || mMatch[2]) : 5;
         questions.push({
           id: `q_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
           qNum: `Q${idx + 1}`,
           text: p.trim(),
-          marks: isNaN(marks) ? 5 : marks,
+          marks: marks,
           paperName,
           pageNum
         });
@@ -110,19 +130,155 @@ export class PastPaperAnalyzer {
       const qText = text.substring(current.index, nextIndex).trim();
 
       const mMatch = qText.match(marksPattern);
-      const marks = mMatch ? parseInt(mMatch[1] || mMatch[2], 10) : 5;
+      const marks = mMatch ? parseMarks(mMatch[1] || mMatch[2]) : 5;
 
       questions.push({
         id: `q_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
         qNum: current.qNum,
         text: qText,
-        marks: isNaN(marks) ? 5 : marks,
+        marks: marks,
         paperName,
         pageNum
       });
     }
 
     return questions;
+  }
+
+  calculatePrecisionRecall(extracted = [], groundTruth = []) {
+    if (groundTruth.length === 0) {
+      return { precision: 1, recall: 1, f1: 1, tp: 0, fp: extracted.length, fn: 0 };
+    }
+
+    let tp = 0;
+    const matchedExtracted = new Set();
+
+    groundTruth.forEach((gt) => {
+      const gtText = (gt.textFragment || gt.text || '').toLowerCase().trim();
+      const gtNum = (gt.qNum || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+      const matchIdx = extracted.findIndex((ex, idx) => {
+        if (matchedExtracted.has(idx)) return false;
+        const exText = (ex.text || '').toLowerCase();
+        const exNum = (ex.qNum || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+        const numMatch = gtNum && exNum && (gtNum === exNum || exNum.includes(gtNum) || gtNum.includes(exNum));
+        const textMatch = gtText && exText.includes(gtText.substring(0, Math.min(gtText.length, 25)));
+        return numMatch || textMatch;
+      });
+
+      if (matchIdx !== -1) {
+        tp++;
+        matchedExtracted.add(matchIdx);
+      }
+    });
+
+    const fp = Math.max(0, extracted.length - tp);
+    const fn = Math.max(0, groundTruth.length - tp);
+    const precision = (tp + fp) > 0 ? (tp / (tp + fp)) : 0;
+    const recall = (tp + fn) > 0 ? (tp / (tp + fn)) : 0;
+    const f1 = (precision + recall) > 0 ? (2 * precision * recall / (precision + recall)) : 0;
+
+    return { precision, recall, f1, tp, fp, fn };
+  }
+
+  // ──────────────────────────────────────────────────────────────────
+  // USER EDITS & MERGE PERSISTENCE
+  // ──────────────────────────────────────────────────────────────────
+
+  renameTopic(topicIndex, newName) {
+    if (topicIndex >= 0 && topicIndex < this.clusteredTopics.length && newName) {
+      this.clusteredTopics[topicIndex].topicName = newName.trim();
+      this.saveUserEdits();
+      return true;
+    }
+    return false;
+  }
+
+  mergeTopics(sourceIndex, targetIndex) {
+    if (sourceIndex === targetIndex) return false;
+    if (sourceIndex < 0 || sourceIndex >= this.clusteredTopics.length) return false;
+    if (targetIndex < 0 || targetIndex >= this.clusteredTopics.length) return false;
+
+    const source = this.clusteredTopics[sourceIndex];
+    const target = this.clusteredTopics[targetIndex];
+
+    target.questions.push(...source.questions);
+    target.papers = Array.from(new Set([...target.papers, ...source.papers]));
+    target.totalMarks += source.totalMarks;
+    target.frequency = target.questions.length;
+    target.avgMarks = Math.round(target.totalMarks / target.frequency);
+
+    this.clusteredTopics.splice(sourceIndex, 1);
+    this.saveUserEdits();
+    return true;
+  }
+
+  editQuestion(qId, updatedFields = {}) {
+    for (const topic of this.clusteredTopics) {
+      const q = topic.questions.find((item) => item.id === qId);
+      if (q) {
+        if (updatedFields.text !== undefined) q.text = updatedFields.text;
+        if (updatedFields.marks !== undefined) q.marks = Number(updatedFields.marks) || 5;
+        if (updatedFields.qNum !== undefined) q.qNum = updatedFields.qNum;
+
+        // Recalculate topic metrics
+        topic.totalMarks = topic.questions.reduce((sum, item) => sum + (item.marks || 0), 0);
+        topic.avgMarks = Math.round(topic.totalMarks / topic.questions.length);
+        this.saveUserEdits();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  splitQuestion(qId, splitText1, splitText2, marks1 = 5, marks2 = 5) {
+    for (const topic of this.clusteredTopics) {
+      const qIdx = topic.questions.findIndex((item) => item.id === qId);
+      if (qIdx !== -1) {
+        const original = topic.questions[qIdx];
+        const q1 = { ...original, text: splitText1, marks: marks1 };
+        const q2 = {
+          ...original,
+          id: `q_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
+          qNum: `${original.qNum}(b)`,
+          text: splitText2,
+          marks: marks2
+        };
+        topic.questions.splice(qIdx, 1, q1, q2);
+        topic.frequency = topic.questions.length;
+        topic.totalMarks = topic.questions.reduce((sum, item) => sum + (item.marks || 0), 0);
+        topic.avgMarks = Math.round(topic.totalMarks / topic.frequency);
+        this.saveUserEdits();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  saveUserEdits() {
+    const edits = {
+      topics: this.clusteredTopics.map((t) => ({
+        topicName: t.topicName,
+        questions: t.questions
+      }))
+    };
+    globalStudyStore.savePastPaperEdits(edits);
+  }
+
+  applyUserEdits() {
+    const edits = globalStudyStore.getPastPaperEdits();
+    if (edits && Array.isArray(edits.topics) && edits.topics.length > 0) {
+      // Apply saved topic names and merged groups if matching
+      edits.topics.forEach((savedTopic) => {
+        const match = this.clusteredTopics.find((t) =>
+          t.questions.some((q) => savedTopic.questions.some((sq) => sq.text === q.text))
+        );
+        if (match && savedTopic.topicName) {
+          match.topicName = savedTopic.topicName;
+        }
+      });
+    }
   }
 
   // ──────────────────────────────────────────────────────────────────
@@ -264,41 +420,69 @@ export class PastPaperAnalyzer {
     modal.style.justifyContent = 'center';
     modal.style.fontFamily = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
 
-    const rowsHtml = this.clusteredTopics.map((topic, idx) => {
-      const questionsList = topic.questions.map((q) => `
-        <div style="font-size: 11px; color: #334155; margin-bottom: 4px; display: flex; justify-content: space-between; align-items: center; background: #f8fafc; padding: 4px 8px; border-radius: 4px;">
-          <span>${q.text.substring(0, 90)}... [${q.marks}M]</span>
-          <button class="btn-jump-source" data-paper="${q.paperName}" data-page="${q.pageNum}" style="border: none; background: #e0f2fe; color: #0284c7; padding: 2px 6px; border-radius: 3px; font-size: 10px; cursor: pointer; font-weight: 500;">
-            ${q.paperName} (p.${q.pageNum})
-          </button>
-        </div>
-      `).join('');
+    const renderTableBody = () => {
+      if (this.clusteredTopics.length === 0) {
+        return `<tr><td colspan="5" style="text-align: center; padding: 24px; color: #94a3b8;">No topics analyzed yet. Load PDF question papers to begin.</td></tr>`;
+      }
 
-      return `
-        <tr style="border-bottom: 1px solid #e2e8f0;">
-          <td style="padding: 10px 12px; font-size: 13px; font-weight: 600; color: #1e293b;">
-            ${topic.topicName}
-          </td>
-          <td style="padding: 10px 12px; text-align: center;">
-            <span style="display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 12px; font-weight: 700; background: ${topic.frequency > 2 ? '#fee2e2' : '#e0e7ff'}; color: ${topic.frequency > 2 ? '#dc2626' : '#4338ca'};">
-              ${topic.frequency}x
-            </span>
-          </td>
-          <td style="padding: 10px 12px; font-size: 12px; color: #475569; text-align: center;">
-            ${topic.totalMarks} Marks (avg ${topic.avgMarks}M)
-          </td>
-          <td style="padding: 10px 12px; font-size: 11px; color: #64748b;">
-            ${topic.papers.join(', ')}
-          </td>
-          <td style="padding: 10px 12px;">
-            ${questionsList}
-          </td>
-        </tr>
-      `;
-    }).join('');
+      return this.clusteredTopics.map((topic, idx) => {
+        const otherTopicsOptions = this.clusteredTopics
+          .map((t, oIdx) => oIdx !== idx ? `<option value="${oIdx}">${t.topicName.substring(0, 30)}</option>` : '')
+          .filter(Boolean)
+          .join('');
+
+        const questionsList = topic.questions.map((q) => `
+          <div style="font-size: 11px; color: #334155; margin-bottom: 4px; display: flex; justify-content: space-between; align-items: center; background: #f8fafc; padding: 4px 8px; border-radius: 4px;">
+            <span style="flex: 1; margin-right: 8px;"><strong>${q.qNum}:</strong> ${q.text.substring(0, 75)}... [${q.marks}M]</span>
+            <div style="display: flex; gap: 4px;">
+              <button class="btn-edit-question" data-qid="${q.id}" title="Edit question text and marks" style="border: 1px solid #cbd5e1; background: #ffffff; color: #475569; padding: 2px 5px; border-radius: 3px; font-size: 10px; cursor: pointer;">
+                Edit
+              </button>
+              <button class="btn-jump-source" data-paper="${q.paperName}" data-page="${q.pageNum}" style="border: none; background: #e0f2fe; color: #0284c7; padding: 2px 6px; border-radius: 3px; font-size: 10px; cursor: pointer; font-weight: 500;">
+                p.${q.pageNum}
+              </button>
+            </div>
+          </div>
+        `).join('');
+
+        return `
+          <tr style="border-bottom: 1px solid #e2e8f0;">
+            <td style="padding: 10px 12px; font-size: 13px; font-weight: 600; color: #1e293b; max-width: 220px;">
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px;">
+                <span class="topic-title-label" data-idx="${idx}">${topic.topicName}</span>
+                <button class="btn-rename-topic" data-idx="${idx}" title="Rename Topic" style="border: none; background: #f1f5f9; color: #64748b; padding: 2px 5px; border-radius: 3px; font-size: 10px; cursor: pointer;">
+                  Rename
+                </button>
+              </div>
+              <div style="margin-top: 6px; display: flex; align-items: center; gap: 4px; font-size: 10px; font-weight: normal; color: #64748b;">
+                <span>Merge into:</span>
+                <select class="select-merge-topic" data-idx="${idx}" style="font-size: 10px; border: 1px solid #cbd5e1; border-radius: 3px; max-width: 110px; padding: 1px;">
+                  <option value="">Select...</option>
+                  ${otherTopicsOptions}
+                </select>
+              </div>
+            </td>
+            <td style="padding: 10px 12px; text-align: center;">
+              <span style="display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 12px; font-weight: 700; background: ${topic.frequency > 2 ? '#fee2e2' : '#e0e7ff'}; color: ${topic.frequency > 2 ? '#dc2626' : '#4338ca'};">
+                ${topic.frequency}x
+              </span>
+            </td>
+            <td style="padding: 10px 12px; font-size: 12px; color: #475569; text-align: center;">
+              ${topic.totalMarks} Marks (avg ${topic.avgMarks}M)
+            </td>
+            <td style="padding: 10px 12px; font-size: 11px; color: #64748b;">
+              ${topic.papers.join(', ')}
+            </td>
+            <td style="padding: 10px 12px;">
+              ${questionsList}
+            </td>
+          </tr>
+        `;
+      }).join('');
+    };
 
     modal.innerHTML = `
-      <div style="background: #ffffff; border-radius: 10px; width: 880px; max-width: 95vw; max-height: 88vh; display: flex; flex-direction: column; padding: 24px; box-shadow: 0 20px 40px rgba(0,0,0,0.25);">
+      <div style="background: #ffffff; border-radius: 10px; width: 920px; max-width: 95vw; max-height: 88vh; display: flex; flex-direction: column; padding: 24px; box-shadow: 0 20px 40px rgba(0,0,0,0.25);">
         <!-- Header -->
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; border-bottom: 1px solid #e2e8f0; padding-bottom: 12px;">
           <div>
@@ -324,15 +508,15 @@ export class PastPaperAnalyzer {
                 <th style="padding: 10px 12px;">Extracted Questions &amp; Source</th>
               </tr>
             </thead>
-            <tbody>
-              ${rowsHtml || `<tr><td colspan="5" style="text-align: center; padding: 24px; color: #94a3b8;">No topics analyzed yet. Load PDF question papers to begin.</td></tr>`}
+            <tbody id="ppa-table-body">
+              ${renderTableBody()}
             </tbody>
           </table>
         </div>
 
         <!-- Footer -->
         <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 14px; font-size: 12px; color: #64748b;">
-          <span>${this.clusteredTopics.length} Clustered Topics from ${this.extractedQuestions.length} Questions</span>
+          <span id="ppa-footer-stats">${this.clusteredTopics.length} Clustered Topics from ${this.extractedQuestions.length} Questions</span>
           <button id="btn-ppa-done" style="font-size: 12px; padding: 6px 18px; background: #0078d4; color: #ffffff; border: none; border-radius: 4px; font-weight: 600; cursor: pointer;">Done</button>
         </div>
       </div>
@@ -340,23 +524,87 @@ export class PastPaperAnalyzer {
 
     document.body.appendChild(modal);
 
+    const refreshTable = () => {
+      const tbody = modal.querySelector('#ppa-table-body');
+      if (tbody) tbody.innerHTML = renderTableBody();
+      const stats = modal.querySelector('#ppa-footer-stats');
+      if (stats) stats.textContent = `${this.clusteredTopics.length} Clustered Topics from ${this.extractedQuestions.length} Questions`;
+      bindTableActions();
+    };
+
+    const bindTableActions = () => {
+      // Rename topic button
+      modal.querySelectorAll('.btn-rename-topic').forEach((btn) => {
+        btn.onclick = () => {
+          const idx = parseInt(btn.getAttribute('data-idx'), 10);
+          const current = this.clusteredTopics[idx]?.topicName || '';
+          const newName = prompt('Enter new topic title:', current);
+          if (newName && newName.trim()) {
+            this.renameTopic(idx, newName.trim());
+            refreshTable();
+            if (this.toasts) this.toasts.show('Topic renamed', 'success', 1200);
+          }
+        };
+      });
+
+      // Merge topic select
+      modal.querySelectorAll('.select-merge-topic').forEach((select) => {
+        select.onchange = () => {
+          const sourceIdx = parseInt(select.getAttribute('data-idx'), 10);
+          const targetIdx = parseInt(select.value, 10);
+          if (!isNaN(targetIdx)) {
+            const confirmed = confirm(`Merge "${this.clusteredTopics[sourceIdx].topicName}" into "${this.clusteredTopics[targetIdx].topicName}"?`);
+            if (confirmed) {
+              this.mergeTopics(sourceIdx, targetIdx);
+              refreshTable();
+              if (this.toasts) this.toasts.show('Topics merged successfully', 'success', 1500);
+            } else {
+              select.value = '';
+            }
+          }
+        };
+      });
+
+      // Edit question button
+      modal.querySelectorAll('.btn-edit-question').forEach((btn) => {
+        btn.onclick = () => {
+          const qId = btn.getAttribute('data-qid');
+          let currentQ = null;
+          for (const t of this.clusteredTopics) {
+            const found = t.questions.find((q) => q.id === qId);
+            if (found) { currentQ = found; break; }
+          }
+          if (!currentQ) return;
+
+          const newText = prompt('Edit question text:', currentQ.text);
+          if (newText !== null && newText.trim()) {
+            const newMarks = prompt('Edit marks allocated:', currentQ.marks);
+            this.editQuestion(qId, { text: newText.trim(), marks: Number(newMarks) || currentQ.marks });
+            refreshTable();
+            if (this.toasts) this.toasts.show('Question updated', 'success', 1200);
+          }
+        };
+      });
+
+      // Source Jump Links
+      modal.querySelectorAll('.btn-jump-source').forEach((btn) => {
+        btn.onclick = () => {
+          const pNum = parseInt(btn.getAttribute('data-page'), 10);
+          if (pdfViewer && typeof pdfViewer.scrollToPage === 'function' && pNum) {
+            pdfViewer.scrollToPage(pNum);
+            modal.remove();
+            if (this.toasts) this.toasts.show(`Jumped to Page ${pNum}`, 'info', 1200);
+          }
+        };
+      });
+    };
+
     modal.querySelector('#btn-close-ppa-modal').addEventListener('click', () => modal.remove());
     modal.querySelector('#btn-ppa-done').addEventListener('click', () => modal.remove());
     modal.querySelector('#btn-ppa-export-csv').addEventListener('click', () => this.exportToCsv());
     modal.querySelector('#btn-ppa-export-pdf').addEventListener('click', () => this.exportToPdf());
 
-    // Source Jump Links
-    modal.querySelectorAll('.btn-jump-source').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const pNum = parseInt(btn.getAttribute('data-page'), 10);
-        if (pdfViewer && typeof pdfViewer.scrollToPage === 'function' && pNum) {
-          pdfViewer.scrollToPage(pNum);
-          modal.remove();
-          if (this.toasts) this.toasts.show(`Jumped to Page ${pNum}`, 'info', 1200);
-        }
-      });
-    });
-
+    bindTableActions();
     return modal;
   }
 

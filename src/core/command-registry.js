@@ -132,6 +132,10 @@ export class CommandRegistry {
     return Array.from(this.commands.values());
   }
 
+  getAllCommands() {
+    return this.getAll();
+  }
+
   search(query) {
     if (!query || !query.trim()) return this.getAll();
     const q = query.toLowerCase().trim();

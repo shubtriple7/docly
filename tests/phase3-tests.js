@@ -134,10 +134,10 @@ app.whenReady().then(async () => {
         study.exportHighlightsToPdf(baseDoc);
         const savedBytes = await baseDoc.save();
 
-        // Reload to verify baked rectangles
+        // Reload to verify baked rectangles / annotations
         const reloaded = await PDFLib.PDFDocument.load(savedBytes);
         const bakedPage = reloaded.getPages()[0];
-        const hasContentStream = bakedPage.node.Contents() !== undefined;
+        const hasContentStream = bakedPage.node.Contents() !== undefined || bakedPage.node.Annots() !== undefined;
 
         // 5. Undo / Redo Matrix
         const countBeforeUndo = study.getAllHighlights(docId).length;

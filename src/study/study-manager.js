@@ -2,8 +2,11 @@
  * Docly Student Study Engine
  * Meaningful color-coded highlights (Concept, 5/10 Marks, Trap/Warning, Formula, Doubt).
  * Coordinates stored strictly in PDF points for scale-invariant zoom and export.
- * Supports custom tag renaming, recoloring, persistence, and pdf-lib export baking.
+ * Persisted in versioned JSON store under Electron's userData directory with document fingerprinting.
+ * Supports proper ISO 32000-1 /Highlight annotations with QuadPoints, color, and note text.
  */
+
+import { globalStudyStore, computeDocumentFingerprint } from '../core/study-store.js';
 
 export const DEFAULT_HIGHLIGHT_TAGS = {
   concept: { id: 'concept', label: 'Concept', color: '#ffeb3b', textColor: '#000000' },
@@ -23,12 +26,21 @@ export class StudyManager {
     // Load or initialize customizable tags
     this.tags = this.loadCustomTags();
 
-    // Map: docId -> Map(highlightId -> highlight)
+    // Map: docFingerprint -> Map(highlightId -> highlight)
     this.docHighlights = new Map();
-    this.activeTool = null; // 'highlight' or null
+    this.activeTool = null;
     this.activeTag = 'concept';
 
     this.bindEvents();
+    this.initStoreAsync();
+  }
+
+  async initStoreAsync() {
+    await globalStudyStore.init();
+    const storedTags = globalStudyStore.getTags();
+    if (storedTags) {
+      this.tags = { ...DEFAULT_HIGHLIGHT_TAGS, ...storedTags };
+    }
   }
 
   setPdfViewer(pdfViewer) {
@@ -37,6 +49,8 @@ export class StudyManager {
 
   loadCustomTags() {
     try {
+      const stored = globalStudyStore.getTags();
+      if (stored) return { ...DEFAULT_HIGHLIGHT_TAGS, ...stored };
       if (typeof localStorage !== 'undefined') {
         const saved = localStorage.getItem('docly_study_tags');
         if (saved) {
@@ -51,13 +65,7 @@ export class StudyManager {
   }
 
   saveCustomTags() {
-    try {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem('docly_study_tags', JSON.stringify(this.tags));
-      }
-    } catch (err) {
-      console.warn('Failed saving custom study tags:', err);
-    }
+    globalStudyStore.saveTags(this.tags);
   }
 
   getTags() {
@@ -68,19 +76,39 @@ export class StudyManager {
     return this.tags[tagId] || this.tags['concept'] || DEFAULT_HIGHLIGHT_TAGS.concept;
   }
 
-  renameTag(tagId, newLabel) {
+  renameTag(tagId, newLabel, pushUndo = true) {
     if (!this.tags[tagId] || !newLabel) return false;
+    const oldLabel = this.tags[tagId].label;
     this.tags[tagId].label = String(newLabel).trim();
     this.saveCustomTags();
+
+    if (pushUndo && this.store && typeof this.store.pushAction === 'function') {
+      this.store.pushAction({
+        description: `Rename tag "${oldLabel}" to "${this.tags[tagId].label}"`,
+        undo: () => this.renameTag(tagId, oldLabel, false),
+        redo: () => this.renameTag(tagId, newLabel, false)
+      });
+    }
+
     this.eventBus.emit('study:tags-updated', this.tags);
     if (this.toasts) this.toasts.show(`Tag renamed to "${this.tags[tagId].label}"`, 'info', 1500);
     return true;
   }
 
-  setTagColor(tagId, newHexColor) {
+  setTagColor(tagId, newHexColor, pushUndo = true) {
     if (!this.tags[tagId] || !newHexColor) return false;
+    const oldColor = this.tags[tagId].color;
     this.tags[tagId].color = newHexColor;
     this.saveCustomTags();
+
+    if (pushUndo && this.store && typeof this.store.pushAction === 'function') {
+      this.store.pushAction({
+        description: `Change tag "${this.tags[tagId].label}" color`,
+        undo: () => this.setTagColor(tagId, oldColor, false),
+        redo: () => this.setTagColor(tagId, newHexColor, false)
+      });
+    }
+
     this.eventBus.emit('study:tags-updated', this.tags);
     this.refreshAllVisibleHighlights();
     if (this.toasts) this.toasts.show(`Tag color updated`, 'info', 1500);
@@ -101,26 +129,104 @@ export class StudyManager {
         this.renderHighlightsForPage(pageNum, pageWrapper, scale);
       });
 
-      this.eventBus.on('document:changed', ({ docId }) => {
+      this.eventBus.on('document:changed', ({ docId, doc }) => {
+        this.loadHighlightsForDocument(doc);
         this.refreshAllVisibleHighlights();
+      });
+
+      // Handle page deletions: update highlight page numbers
+      this.eventBus.on('page:deleted', ({ pageNum, docId }) => {
+        this.onPageDeleted(pageNum, docId);
+      });
+
+      // Handle page reordering
+      this.eventBus.on('page:reordered', ({ fromIndex, toIndex, docId }) => {
+        this.onPageReordered(fromIndex, toIndex, docId);
       });
     }
   }
 
-  getActiveDocId() {
+  onPageDeleted(pageNum, docKey = null) {
+    const deletedPage = Number(pageNum);
+    const targetDoc = docKey || this.getActiveDocKey();
+    const map = this.getDocHighlightMap(targetDoc);
+    const toDelete = [];
+
+    map.forEach((hl, id) => {
+      if (hl.pageNum === deletedPage) {
+        toDelete.push(id);
+      } else if (hl.pageNum > deletedPage) {
+        hl.pageNum--;
+      }
+    });
+
+    toDelete.forEach((id) => map.delete(id));
+    this.syncDocumentHighlightsToStore(targetDoc);
+    this.refreshAllVisibleHighlights();
+  }
+
+  onPageReordered(fromIndex, toIndex, docKey = null) {
+    const fromPage = fromIndex + 1;
+    const toPage = toIndex + 1;
+    const targetDoc = docKey || this.getActiveDocKey();
+    const map = this.getDocHighlightMap(targetDoc);
+
+    map.forEach((hl) => {
+      if (hl.pageNum === fromPage) {
+        hl.pageNum = toPage;
+      } else if (fromPage < toPage && hl.pageNum > fromPage && hl.pageNum <= toPage) {
+        hl.pageNum--;
+      } else if (fromPage > toPage && hl.pageNum >= toPage && hl.pageNum < fromPage) {
+        hl.pageNum++;
+      }
+    });
+
+    this.syncDocumentHighlightsToStore(targetDoc);
+    this.refreshAllVisibleHighlights();
+  }
+
+  getActiveDocKey() {
     if (this.store && typeof this.store.getState === 'function') {
       const state = this.store.getState();
+      const activeDoc = (state.documents || []).find((d) => d.id === state.activeDocId);
+      if (activeDoc) {
+        return activeDoc.fingerprint || activeDoc.id || 'default-doc';
+      }
       return state.activeDocId || 'default-doc';
     }
     return 'default-doc';
   }
 
-  getDocHighlightMap(docId = null) {
-    const id = docId || this.getActiveDocId();
-    if (!this.docHighlights.has(id)) {
-      this.docHighlights.set(id, new Map());
+  async loadHighlightsForDocument(doc) {
+    if (!doc) return;
+    let fingerprint = doc.fingerprint;
+    if (!fingerprint && doc.pdfBytes) {
+      fingerprint = await computeDocumentFingerprint(doc.pdfBytes);
+      doc.fingerprint = fingerprint;
     }
-    return this.docHighlights.get(id);
+
+    const key = fingerprint || doc.id || 'default-doc';
+    if (!this.docHighlights.has(key)) {
+      const stored = globalStudyStore.getHighlights(key);
+      const map = new Map();
+      if (Array.isArray(stored)) {
+        stored.forEach((h) => map.set(h.id, h));
+      }
+      this.docHighlights.set(key, map);
+    }
+  }
+
+  getDocHighlightMap(docKey = null) {
+    const key = docKey || this.getActiveDocKey();
+    if (!this.docHighlights.has(key)) {
+      const stored = globalStudyStore.getHighlights(key);
+      const map = new Map();
+      if (Array.isArray(stored)) {
+        stored.forEach((h) => map.set(h.id, h));
+      }
+      this.docHighlights.set(key, map);
+    }
+    return this.docHighlights.get(key);
   }
 
   /**
@@ -137,13 +243,13 @@ export class StudyManager {
     note = '',
     docId = null
   }) {
-    const targetDocId = docId || this.getActiveDocId();
-    const map = this.getDocHighlightMap(targetDocId);
+    const targetDocKey = docId || this.getActiveDocKey();
+    const map = this.getDocHighlightMap(targetDocKey);
 
     const id = `hl_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const highlight = {
       id,
-      docId: targetDocId,
+      docId: targetDocKey,
       pageNum: Number(pageNum) || 1,
       pdfX: Number(pdfX) || 0,
       pdfY: Number(pdfY) || 0,
@@ -156,16 +262,16 @@ export class StudyManager {
     };
 
     map.set(id, highlight);
-    this.syncDocumentHighlightsToStore(targetDocId);
+    this.syncDocumentHighlightsToStore(targetDocKey);
 
     // Push Undo / Redo action
     if (this.store && typeof this.store.pushAction === 'function') {
       this.store.pushAction({
         description: `Add ${this.getTag(highlight.tag).label} highlight on page ${highlight.pageNum}`,
-        undo: () => this.removeHighlight(id, targetDocId, false),
+        undo: () => this.removeHighlight(id, targetDocKey, false),
         redo: () => {
           map.set(id, highlight);
-          this.syncDocumentHighlightsToStore(targetDocId);
+          this.syncDocumentHighlightsToStore(targetDocKey);
           this.refreshAllVisibleHighlights();
           this.eventBus.emit('highlight:added', highlight);
         }
@@ -177,9 +283,9 @@ export class StudyManager {
     return highlight;
   }
 
-  removeHighlight(id, docId = null, pushUndo = true) {
-    const targetDocId = docId || this.getActiveDocId();
-    const map = this.getDocHighlightMap(targetDocId);
+  removeHighlight(id, docKey = null, pushUndo = true) {
+    const targetDocKey = docKey || this.getActiveDocKey();
+    const map = this.getDocHighlightMap(targetDocKey);
     const existing = map.get(id);
     if (!existing) return false;
 
@@ -188,16 +294,16 @@ export class StudyManager {
         description: `Delete highlight on page ${existing.pageNum}`,
         undo: () => {
           map.set(id, existing);
-          this.syncDocumentHighlightsToStore(targetDocId);
+          this.syncDocumentHighlightsToStore(targetDocKey);
           this.refreshAllVisibleHighlights();
           this.eventBus.emit('highlight:added', existing);
         },
-        redo: () => this.removeHighlight(id, targetDocId, false)
+        redo: () => this.removeHighlight(id, targetDocKey, false)
       });
     }
 
     map.delete(id);
-    this.syncDocumentHighlightsToStore(targetDocId);
+    this.syncDocumentHighlightsToStore(targetDocKey);
 
     // Remove from DOM if present
     const el = document.getElementById(`docly-hl-${id}`);
@@ -208,29 +314,29 @@ export class StudyManager {
     return true;
   }
 
-  updateHighlight(id, updates = {}, docId = null) {
-    const targetDocId = docId || this.getActiveDocId();
-    const map = this.getDocHighlightMap(targetDocId);
+  updateHighlight(id, updates = {}, docKey = null) {
+    const targetDocKey = docKey || this.getActiveDocKey();
+    const map = this.getDocHighlightMap(targetDocKey);
     const existing = map.get(id);
     if (!existing) return null;
 
     const previousState = { ...existing };
     const updated = { ...existing, ...updates };
     map.set(id, updated);
-    this.syncDocumentHighlightsToStore(targetDocId);
+    this.syncDocumentHighlightsToStore(targetDocKey);
 
     if (this.store && typeof this.store.pushAction === 'function') {
       this.store.pushAction({
         description: `Update highlight on page ${existing.pageNum}`,
         undo: () => {
           map.set(id, previousState);
-          this.syncDocumentHighlightsToStore(targetDocId);
+          this.syncDocumentHighlightsToStore(targetDocKey);
           this.renderHighlightOnDOM(previousState);
           this.eventBus.emit('highlight:updated', previousState);
         },
         redo: () => {
           map.set(id, updated);
-          this.syncDocumentHighlightsToStore(targetDocId);
+          this.syncDocumentHighlightsToStore(targetDocKey);
           this.renderHighlightOnDOM(updated);
           this.eventBus.emit('highlight:updated', updated);
         }
@@ -242,16 +348,16 @@ export class StudyManager {
     return updated;
   }
 
-  getAllHighlights(docId = null) {
-    if (docId) {
-      const map = this.getDocHighlightMap(docId);
+  getAllHighlights(docKey = null) {
+    if (docKey) {
+      const map = this.getDocHighlightMap(docKey);
       return Array.from(map.values()).sort((a, b) => a.pageNum - b.pageNum || a.pdfY - b.pdfY);
     }
-    const activeMap = this.getDocHighlightMap(this.getActiveDocId());
+    const activeMap = this.getDocHighlightMap(this.getActiveDocKey());
     if (activeMap.size > 0) {
       return Array.from(activeMap.values()).sort((a, b) => a.pageNum - b.pageNum || a.pdfY - b.pdfY);
     }
-    // Fallback: collect from all documents
+    // Fallback: collect from all open document maps
     const all = [];
     this.docHighlights.forEach((map) => {
       map.forEach((hl) => all.push(hl));
@@ -259,24 +365,28 @@ export class StudyManager {
     return all.sort((a, b) => a.pageNum - b.pageNum || a.pdfY - b.pdfY);
   }
 
-  getHighlightsByPage(pageNum, docId = null) {
-    const map = this.getDocHighlightMap(docId);
+  getHighlightsByPage(pageNum, docKey = null) {
+    const map = this.getDocHighlightMap(docKey);
     return Array.from(map.values()).filter((h) => Number(h.pageNum) === Number(pageNum));
   }
 
-  syncDocumentHighlightsToStore(docId) {
-    if (!this.store || typeof this.store.getState !== 'function') return;
-    const state = this.store.getState();
-    const doc = (state.documents || []).find((d) => d.id === docId);
-    if (doc) {
-      doc.highlights = this.getAllHighlights(docId);
+  syncDocumentHighlightsToStore(docKey) {
+    const highlights = this.getAllHighlights(docKey);
+    globalStudyStore.saveHighlights(docKey, highlights);
+
+    if (this.store && typeof this.store.getState === 'function') {
+      const state = this.store.getState();
+      const doc = (state.documents || []).find((d) => (d.fingerprint || d.id) === docKey || d.id === state.activeDocId);
+      if (doc) {
+        doc.highlights = highlights;
+      }
     }
   }
 
   /**
-   * Transforms PDF point coordinates to DOM pixel coordinates according to viewport scale
+   * Transforms PDF point coordinates to DOM pixel coordinates according to viewport scale and rotation
    */
-  renderHighlightsForPage(pageNum, pageWrapper = null, scale = null, docId = null) {
+  renderHighlightsForPage(pageNum, pageWrapper = null, scale = null, docKey = null) {
     const pNum = Number(pageNum);
     const wrapper = pageWrapper || document.getElementById(`pdf-page-${pNum}`) || document.querySelector(`.pdf-page-wrapper[data-page-number="${pNum}"]`);
     if (!wrapper) return;
@@ -298,8 +408,8 @@ export class StudyManager {
     // Clean existing highlights in this page layer
     annotLayer.innerHTML = '';
 
-    const targetDocId = docId || this.getActiveDocId();
-    const highlights = this.getHighlightsByPage(pNum, targetDocId);
+    const targetDocKey = docKey || this.getActiveDocKey();
+    const highlights = this.getHighlightsByPage(pNum, targetDocKey);
     const effectiveScale = scale || (this.pdfViewer && typeof this.pdfViewer.getEffectiveScale === 'function' ? this.pdfViewer.getEffectiveScale() : 1.25);
 
     highlights.forEach((hl) => {
@@ -311,12 +421,35 @@ export class StudyManager {
     const tagInfo = this.getTag(hl.tag);
     const color = tagInfo.color || '#ffeb3b';
 
-    const domX = hl.pdfX * scale;
-    const pageH = pageWrapper.clientHeight || (pageWrapper.style.height ? parseFloat(pageWrapper.style.height) : 792);
-    // PDF origin (0,0) is bottom-left; DOM is top-left
-    const domY = pageH - (hl.pdfY + hl.pdfHeight) * scale;
-    const domW = hl.pdfWidth * scale;
-    const domH = hl.pdfHeight * scale;
+    // Page rotation support (0, 90, 180, 270)
+    const rot = parseInt(pageWrapper.getAttribute('data-rotation') || '0', 10) % 360;
+    const pageW = pageWrapper.clientWidth || (pageWrapper.style.width ? parseFloat(pageWrapper.style.width) : 612 * scale);
+    const pageH = pageWrapper.clientHeight || (pageWrapper.style.height ? parseFloat(pageWrapper.style.height) : 792 * scale);
+
+    let domX, domY, domW, domH;
+
+    if (rot === 90) {
+      domX = hl.pdfY * scale;
+      domY = hl.pdfX * scale;
+      domW = hl.pdfHeight * scale;
+      domH = hl.pdfWidth * scale;
+    } else if (rot === 180) {
+      domX = pageW - (hl.pdfX + hl.pdfWidth) * scale;
+      domY = (hl.pdfY) * scale;
+      domW = hl.pdfWidth * scale;
+      domH = hl.pdfHeight * scale;
+    } else if (rot === 270) {
+      domX = pageW - (hl.pdfY + hl.pdfHeight) * scale;
+      domY = pageH - (hl.pdfX + hl.pdfWidth) * scale;
+      domW = hl.pdfHeight * scale;
+      domH = hl.pdfWidth * scale;
+    } else {
+      // Normal 0 deg: PDF origin is bottom-left, DOM is top-left
+      domX = hl.pdfX * scale;
+      domY = pageH - (hl.pdfY + hl.pdfHeight) * scale;
+      domW = hl.pdfWidth * scale;
+      domH = hl.pdfHeight * scale;
+    }
 
     const box = document.createElement('div');
     box.id = `docly-hl-${hl.id}`;
@@ -442,6 +575,7 @@ export class StudyManager {
 
   /**
    * Converts current DOM selection into high-precision PDF coordinates and creates highlight.
+   * Handles multi-line and multi-column selections accurately.
    */
   highlightCurrentSelection(tag = 'concept', note = '') {
     const selection = window.getSelection();
@@ -473,7 +607,7 @@ export class StudyManager {
     const selectedText = selection.toString();
     const createdHighlights = [];
 
-    // Create a highlight for each line/client-rect
+    // Create a highlight block for each line/client-rect
     for (let i = 0; i < rects.length; i++) {
       const r = rects[i];
       if (r.width < 3 || r.height < 3) continue;
@@ -530,19 +664,21 @@ export class StudyManager {
   }
 
   /**
-   * Bakes highlights into pdf-lib PDFDocument as real PDF annotations / colored boxes
+   * Exports highlights into pdf-lib PDFDocument as real /Highlight annotations with QuadPoints,
+   * or flattens them as colored rectangles if options.flattenAnnotations is true.
    */
-  exportHighlightsToPdf(pdfDoc) {
+  exportHighlightsToPdf(pdfDoc, options = {}) {
     if (!pdfDoc) return;
     const PDFLib = window.PDFLib || (typeof require !== 'undefined' ? require('pdf-lib') : null);
     if (!PDFLib) return;
 
-    const { rgb } = PDFLib;
+    const { rgb, PDFName, PDFString } = PDFLib;
     const pages = pdfDoc.getPages();
     const allHighlights = this.getAllHighlights();
+    const shouldFlatten = options.flattenAnnotations === true;
 
     function hexToRgb(hex) {
-      let c = hex.replace('#', '');
+      let c = (hex || '#ffeb3b').replace('#', '');
       if (c.length === 3) c = c.split('').map((x) => x + x).join('');
       const num = parseInt(c, 16);
       return {
@@ -559,14 +695,46 @@ export class StudyManager {
       const tagInfo = this.getTag(hl.tag);
       const color = hexToRgb(tagInfo.color || '#ffeb3b');
 
-      page.drawRectangle({
-        x: hl.pdfX,
-        y: hl.pdfY,
-        width: hl.pdfWidth,
-        height: hl.pdfHeight,
-        color: rgb(color.r, color.g, color.b),
-        opacity: 0.35
-      });
+      if (shouldFlatten) {
+        page.drawRectangle({
+          x: hl.pdfX,
+          y: hl.pdfY,
+          width: hl.pdfWidth,
+          height: hl.pdfHeight,
+          color: rgb(color.r, color.g, color.b),
+          opacity: 0.38
+        });
+      } else {
+        try {
+          const llx = Number(hl.pdfX);
+          const lly = Number(hl.pdfY);
+          const urx = Number(hl.pdfX + hl.pdfWidth);
+          const ury = Number(hl.pdfY + hl.pdfHeight);
+          const quadPoints = [llx, ury, urx, ury, llx, lly, urx, lly];
+
+          const annotDict = pdfDoc.context.obj({
+            Type: 'Annot',
+            Subtype: 'Highlight',
+            Rect: [llx, lly, urx, ury],
+            QuadPoints: quadPoints,
+            C: [color.r, color.g, color.b],
+            CA: 0.4,
+            Contents: PDFString.of(hl.note || hl.text || ''),
+            T: PDFString.of(tagInfo.label || 'Highlight'),
+            F: 4
+          });
+
+          const annotRef = pdfDoc.context.register(annotDict);
+          let annots = page.node.Annots();
+          if (!annots) {
+            annots = pdfDoc.context.obj([]);
+            page.node.set(PDFName.of('Annots'), annots);
+          }
+          annots.push(annotRef);
+        } catch (annotErr) {
+          console.warn('Error creating /Highlight annotation:', annotErr);
+        }
+      }
     });
   }
 }

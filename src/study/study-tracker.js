@@ -4,6 +4,8 @@
  * 2. Per-Document Reading Progress Tracker: visited pages %, accumulated reading time, last scroll/page position, resume on reopen.
  */
 
+import { globalStudyStore } from '../core/study-store.js';
+
 export class StudyTracker {
   constructor(store, eventBus, toasts = null) {
     this.store = store;
@@ -30,17 +32,42 @@ export class StudyTracker {
 
   loadState() {
     try {
-      if (typeof localStorage !== 'undefined') {
-        const pomoData = localStorage.getItem('docly_pomodoro_state');
-        if (pomoData) {
-          const parsed = JSON.parse(pomoData);
-          this.workMinutes = parsed.workMinutes || 25;
-          this.breakMinutes = parsed.breakMinutes || 5;
-          this.completedSessions = parsed.completedSessions || 0;
-          this.timerSeconds = parsed.timerSeconds !== undefined ? parsed.timerSeconds : this.workMinutes * 60;
-          this.isBreak = !!parsed.isBreak;
-        }
+      let pomoData = globalStudyStore.getPomodoroState();
+      if (!pomoData && typeof localStorage !== 'undefined') {
+        const raw = localStorage.getItem('docly_pomodoro_state');
+        if (raw) pomoData = JSON.parse(raw);
+      }
 
+      if (pomoData) {
+        this.workMinutes = pomoData.workMinutes || 25;
+        this.breakMinutes = pomoData.breakMinutes || 5;
+        this.completedSessions = pomoData.completedSessions || 0;
+        this.isBreak = !!pomoData.isBreak;
+        const savedSeconds = pomoData.timerSeconds !== undefined ? pomoData.timerSeconds : this.workMinutes * 60;
+
+        // Survive restart: calculate exact elapsed seconds if timer was running
+        if (pomoData.isRunning && pomoData.lastTimestamp) {
+          const elapsedSec = Math.floor((Date.now() - pomoData.lastTimestamp) / 1000);
+          const remaining = savedSeconds - elapsedSec;
+          if (remaining <= 0) {
+            this.timerSeconds = 0;
+            this.isTimerRunning = false;
+            // Mark session as finished
+            this.completedSessions++;
+            this.isBreak = !this.isBreak;
+            this.timerSeconds = (this.isBreak ? this.breakMinutes : this.workMinutes) * 60;
+          } else {
+            this.timerSeconds = remaining;
+            this.isTimerRunning = true;
+            this.resumeTimerInterval();
+          }
+        } else {
+          this.timerSeconds = savedSeconds;
+          this.isTimerRunning = false;
+        }
+      }
+
+      if (typeof localStorage !== 'undefined') {
         const readData = localStorage.getItem('docly_reading_progress');
         if (readData) {
           const parsed = JSON.parse(readData);
@@ -63,20 +90,21 @@ export class StudyTracker {
 
   saveState() {
     try {
-      if (typeof localStorage !== 'undefined') {
-        // Save Pomodoro state
-        localStorage.setItem(
-          'docly_pomodoro_state',
-          JSON.stringify({
-            workMinutes: this.workMinutes,
-            breakMinutes: this.breakMinutes,
-            completedSessions: this.completedSessions,
-            timerSeconds: this.timerSeconds,
-            isBreak: this.isBreak
-          })
-        );
+      const stateObj = {
+        workMinutes: this.workMinutes,
+        breakMinutes: this.breakMinutes,
+        completedSessions: this.completedSessions,
+        timerSeconds: this.timerSeconds,
+        isBreak: this.isBreak,
+        isRunning: this.isTimerRunning,
+        lastTimestamp: Date.now()
+      };
 
-        // Save Reading progress
+      globalStudyStore.savePomodoroState(stateObj);
+
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('docly_pomodoro_state', JSON.stringify(stateObj));
+
         const readObj = {};
         this.docProgress.forEach((val, key) => {
           readObj[key] = {
@@ -92,6 +120,18 @@ export class StudyTracker {
     } catch (err) {
       console.warn('Failed saving study tracker state:', err);
     }
+  }
+
+  resumeTimerInterval() {
+    if (this.timerInterval) clearInterval(this.timerInterval);
+    this.timerInterval = setInterval(() => {
+      this.timerSeconds--;
+      this.updatePomodoroPill();
+
+      if (this.timerSeconds <= 0) {
+        this.onPomodoroComplete();
+      }
+    }, 1000);
   }
 
   initStatusBar() {
@@ -257,19 +297,33 @@ export class StudyTracker {
   onPomodoroComplete() {
     this.pausePomodoro();
 
+    const title = 'Docly Pomodoro';
+    let body = '';
+
     if (!this.isBreak) {
       this.completedSessions++;
       this.isBreak = true;
       this.timerSeconds = this.breakMinutes * 60;
+      body = `Focus session complete! Take a ${this.breakMinutes}-minute break.`;
       if (this.toasts) {
-        this.toasts.show(`Focus session complete! Take a ${this.breakMinutes}-minute break.`, 'success', 4000);
+        this.toasts.show(body, 'success', 4000);
       }
     } else {
       this.isBreak = false;
       this.timerSeconds = this.workMinutes * 60;
+      body = `Break over! Ready for the next focus sprint?`;
       if (this.toasts) {
-        this.toasts.show(`Break over! Ready for the next focus sprint?`, 'info', 4000);
+        this.toasts.show(body, 'info', 4000);
       }
+    }
+
+    // Trigger OS-level notification via Electron IPC
+    if (typeof window !== 'undefined' && window.electronAPI && typeof window.electronAPI.showNotification === 'function') {
+      window.electronAPI.showNotification({ title, body });
+    } else if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      try {
+        new Notification(title, { body });
+      } catch (nErr) {}
     }
 
     this.saveState();

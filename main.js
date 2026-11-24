@@ -411,6 +411,15 @@ ipcMain.handle('file:save-bytes', async (event, payload) => {
     authorizeRead(filePath);
     return { success: true, ...(backupPath ? { backupPath } : {}) };
   } catch (err) {
+    if (['EACCES', 'EPERM', 'EBUSY', 'EROFS'].includes(err.code)) {
+      return { success: false, error: 'The location is locked, read-only, or you do not have permission. Close the file in other apps or select a different folder.' };
+    }
+    if (err.code === 'ENOSPC' || err.code === 'EDQUOT') {
+      return { success: false, error: 'There is not enough space to save the document and its backup. Free space or select a different drive.' };
+    }
+    if (err.code === 'ENAMETOOLONG') {
+      return { success: false, error: 'The save path is too long. Choose a shorter name or a different folder.' };
+    }
     return { success: false, error: err.message };
   }
 });

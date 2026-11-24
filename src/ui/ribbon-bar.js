@@ -145,6 +145,9 @@ export class RibbonBar {
     // ── Review Tab ──
     bindCmd('btn-word-count', 'review.word-count');
     bindCmd('btn-spellcheck-toggle', 'review.spellcheck');
+    bindCmd('btn-study-revision-panel', 'study.revision-panel');
+    bindCmd('btn-study-quiz-me', 'study.quiz-me');
+    bindCmd('btn-study-past-papers', 'study.past-papers');
 
     // ── View Tab ──
     bindCmd('btn-view-pagelayout', 'view.pagelayout');

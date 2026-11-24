@@ -12,6 +12,7 @@
     "test": "electron tests/run-all-tests.js",
     "test:phase1": "electron tests/phase1-tests.js",
     "test:phase2": "electron tests/phase2-tests.js",
+    "test:phase2.5": "electron tests/phase2.5-hardening-tests.js",
     "test:hidpi": "electron tests/hidpi-tests.js",
     "lint": "npx eslint src/ tests/",
     "format": "npx prettier --write \"src/**/*.{js,css,html}\" \"tests/**/*.{js,json}\""

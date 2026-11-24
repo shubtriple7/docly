@@ -62,7 +62,7 @@ export class DoclyApp {
     this.ai = new AiRouter(this.eventBus);
     this.sessionManager = new SessionManager(this.store, this.eventBus, this.toasts, this.tabManager);
     this.sessionManager.reopenPdf = (doc, bytes) =>
-      this.openFileFromBytes(doc.title, bytes, null, doc.filePath, doc.edits);
+      this.openFileFromBytes(doc.title, bytes, null, doc.filePath, doc.edits, doc.formData);
     this.palette = new CommandPalette(this.commands, this.store, this.eventBus);
     this.ribbon = new RibbonBar(this.store, this.eventBus, this.commands);
     this.hub = new HubView(this.store, this.eventBus, this.tabManager);
@@ -1796,7 +1796,7 @@ export class DoclyApp {
     }
   }
 
-  async openFileFromBytes(name, bytes, password = null, filePath = null, edits = {}) {
+  async openFileFromBytes(name, bytes, password = null, filePath = null, edits = {}, formData = null) {
     const ext = name.split('.').pop().toLowerCase();
     if (!['pdf', 'txt', 'html', 'htm'].includes(ext)) {
       this.toasts.show(`Cannot import ${name}. Supported files are PDF, plain text, and HTML source.`, 'warning');
@@ -1805,6 +1805,7 @@ export class DoclyApp {
     const doc = this.tabManager.createDocument(ext, name);
     doc.filePath = filePath || null;
     doc.edits = edits || {};
+    if (formData) doc.formData = Object.assign(Object.create(null), formData);
     // Keep an untouched copy for pdf-lib export (PDF.js worker detaches transferred ArrayBuffers)
     doc.pdfBytes = bytes.slice(0);
     doc.pdfData = bytes.slice(0);

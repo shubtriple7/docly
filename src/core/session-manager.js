@@ -81,7 +81,7 @@ export class SessionManager {
   }
 
   bindEvents() {
-    const events = ['doc:created', 'doc:closed', 'doc:switched', 'doc:modified', 'text:edited', 'theme:changed'];
+    const events = ['doc:created', 'doc:closed', 'doc:switched', 'doc:modified', 'form:changed', 'text:edited', 'theme:changed'];
     events.forEach((evt) => {
       this.eventBus.on(evt, () => this.debounceSave());
     });
@@ -154,6 +154,7 @@ export class SessionManager {
         zoomLevel: doc.zoomLevel || state.zoomLevel || 100,
         isModified: Boolean(doc.isModified),
         edits: doc.edits || {},
+        formData: doc.type === 'pdf' ? doc.formData || {} : null,
         content: doc.type !== 'pdf' ? (doc.content || '') : null
       };
     });

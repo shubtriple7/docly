@@ -222,7 +222,7 @@ export class PdfExporter {
             } else {
               form.updateFieldAppearances();
             }
-          } catch (appErr) {
+          } catch {
             try {
               form.updateFieldAppearances();
             } catch {}

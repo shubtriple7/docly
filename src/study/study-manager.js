@@ -129,7 +129,7 @@ export class StudyManager {
         this.renderHighlightsForPage(pageNum, pageWrapper, scale);
       });
 
-      this.eventBus.on('document:changed', ({ docId, doc }) => {
+      this.eventBus.on('document:changed', ({ doc }) => {
         this.loadHighlightsForDocument(doc);
         this.refreshAllVisibleHighlights();
       });

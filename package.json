@@ -20,7 +20,7 @@
     "test:hidpi": "electron tests/hidpi-tests.js",
     "dist": "electron-builder --win",
     "dist:dir": "electron-builder --win --dir",
-    "lint": "npx eslint src/ tests/",
+    "lint": "eslint --max-warnings 0 main.js preload.js server.js src/ tests/",
     "format": "npx prettier --write \"src/**/*.{js,css,html}\" \"tests/**/*.{js,json}\""
   },
   "build": {

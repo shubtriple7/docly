@@ -15,9 +15,6 @@
 const { app, BrowserWindow } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const os = require('os');
-const PDFLib = require('pdf-lib');
-const { PDFDocument, StandardFonts, rgb } = PDFLib;
 
 const ARTIFACTS_DIR = 'C:/Users/gamin/.gemini/antigravity/brain/a0b2104f-3f55-4459-8b55-9725d8437c15';
 

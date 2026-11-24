@@ -56,7 +56,7 @@ app.whenReady().then(async () => {
     }
   });
 
-  win.webContents.on('console-message', (e) => {
+  win.webContents.on('console-message', (_e) => {
     // console.log('[Renderer Console]', e.message);
   });
 

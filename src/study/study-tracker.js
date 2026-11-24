@@ -323,7 +323,7 @@ export class StudyTracker {
     } else if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
       try {
         new Notification(title, { body });
-      } catch (nErr) {}
+      } catch {}
     }
 
     this.saveState();
@@ -362,7 +362,7 @@ export class StudyTracker {
     }
   }
 
-  showPomodoroMenu(x, y) {
+  showPomodoroMenu(x, _y) {
     document.querySelectorAll('.docly-context-menu').forEach((m) => m.remove());
 
     const menu = document.createElement('div');

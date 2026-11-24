@@ -1,6 +1,5 @@
 const { app, BrowserWindow } = require('electron');
 const fs = require('fs');
-const path = require('path');
 
 app.whenReady().then(async () => {
   const win = new BrowserWindow({ width: 1200, height: 900, show: false });

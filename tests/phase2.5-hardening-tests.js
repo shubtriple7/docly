@@ -15,7 +15,6 @@ const { app, BrowserWindow } = require('electron');
 const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
 const fontkit = require('@pdf-lib/fontkit');
 const fs = require('fs');
-const path = require('path');
 const { createEncryptedPdf } = require('./test-create-encrypted');
 const { repairCorruptedPdf } = require('../src/pdf-editor/pdf-recovery');
 

@@ -8,6 +8,21 @@ module.exports = [
       ecmaVersion: 2022,
       sourceType: 'module',
       globals: {
+        AbortController: 'readonly',
+        AbortSignal: 'readonly',
+        Node: 'readonly',
+        Notification: 'readonly',
+        ReadableStream: 'readonly',
+        Response: 'readonly',
+        XMLSerializer: 'readonly',
+        atob: 'readonly',
+        confirm: 'readonly',
+        crypto: 'readonly',
+        localStorage: 'readonly',
+        location: 'readonly',
+        navigator: 'readonly',
+        prompt: 'readonly',
+        queueMicrotask: 'readonly',
         window: 'readonly',
         document: 'readonly',
         console: 'readonly',
@@ -47,5 +62,9 @@ module.exports = [
       'semi': ['error', 'always'],
       'no-console': 'off'
     }
+  },
+  {
+    files: ['main.js', 'preload.js', 'server.js', 'src/pdf-editor/pdf-recovery.js', 'tests/**/*.js'],
+    languageOptions: { globals: { Buffer: 'readonly' } }
   }
 ];

@@ -110,11 +110,15 @@ export class PdfViewer {
     this.eventBus.emit('pdf:rendered');
   }
 
+  cancelScheduledZoom() {
+    clearTimeout(this.zoomDebounceTimer);
+    this.zoomDebounceTimer = null;
+    this.resolveScheduledZoom?.();
+    this.resolveScheduledZoom = null;
+  }
+
   async renderZoomImmediate(zoomLevel) {
-    if (this.zoomDebounceTimer) {
-      clearTimeout(this.zoomDebounceTimer);
-      this.zoomDebounceTimer = null;
-    }
+    this.cancelScheduledZoom();
     if (zoomLevel && this.store) {
       this.store.setState({ zoomLevel });
     }
@@ -168,11 +172,17 @@ export class PdfViewer {
     });
 
     // Debounce sharp re-rendering by 100ms
-    if (this.zoomDebounceTimer) clearTimeout(this.zoomDebounceTimer);
+    this.cancelScheduledZoom();
     return new Promise((resolve) => {
+      this.resolveScheduledZoom = resolve;
       this.zoomDebounceTimer = setTimeout(async () => {
-        await this.renderZoomImmediate(zoomLevel);
-        resolve();
+        this.zoomDebounceTimer = null;
+        this.resolveScheduledZoom = null;
+        try {
+          await this.renderZoomImmediate(zoomLevel);
+        } finally {
+          resolve();
+        }
       }, 100);
     });
   }
@@ -305,6 +315,8 @@ export class PdfViewer {
       throw new Error('PDF.js library is not loaded');
     }
 
+    this.cancelScheduledZoom();
+    this.renderId = (this.renderId || 0) + 1;
     const epoch = ++this.renderEpoch;
     this.renderTasks.forEach((task) => task.cancel());
     this.renderTasks.clear();
@@ -372,7 +384,8 @@ export class PdfViewer {
     this.thumbnailDrawer.setTotalPages(numPages);
 
     const cssScale = this.getEffectiveScale();
-    const page1 = await this.pdfDoc.getPage(1);
+    const page1 = await loadedPdf.getPage(1);
+    if (epoch !== this.renderEpoch) return loadedPdf;
     const vp1 = page1.getViewport({ scale: cssScale });
     const cssW = Math.round(vp1.width);
     const cssH = Math.round(vp1.height);
@@ -745,6 +758,8 @@ export class PdfViewer {
   }
 
   destroy() {
+    this.cancelScheduledZoom();
+    this.renderEpoch++;
     if (this.observer) {
       this.observer.disconnect();
     }

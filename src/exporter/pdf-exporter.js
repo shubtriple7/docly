@@ -9,6 +9,14 @@ import { normalizePdfLink } from '../pdf-editor/pdf-link.js';
 
 export { renderEditedRun };
 
+export function hasDigitalSignature(pdfDoc) {
+  const { PDFName, PDFSignature } = window.PDFLib;
+  const signatureValue = PDFName.of('V');
+  return pdfDoc.catalog.has(PDFName.of('Perms')) || pdfDoc.getForm().getFields().some((field) =>
+    field instanceof PDFSignature && field.acroField.dict.has(signatureValue)
+  );
+}
+
 export class PdfExporter {
   constructor(store, eventBus) {
     this.store = store;
@@ -72,11 +80,7 @@ export class PdfExporter {
       }
       throw error;
     }
-    const signatureValue = PDFLib.PDFName.of('V');
-    const signed = pdfDoc.getForm().getFields().some((field) =>
-      field instanceof PDFLib.PDFSignature && field.acroField.dict.has(signatureValue)
-    ) || pdfDoc.catalog.has(PDFLib.PDFName.of('Perms'));
-    if (signed && !window.confirm('Saving a new copy will invalidate existing digital signatures. Continue?')) {
+    if (hasDigitalSignature(pdfDoc) && !window.confirm('Saving a new copy will invalidate existing digital signatures. Continue?')) {
       return null;
     }
 

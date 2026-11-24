@@ -12,7 +12,7 @@ import { ZoomController } from './viewer/zoom-controller.js';
 import { ThumbnailDrawer } from './viewer/thumbnail-drawer.js';
 import { PdfViewer } from './viewer/pdf-viewer.js';
 import { TextEngine } from './pdf-editor/text-engine.js';
-import { PdfExporter } from './exporter/pdf-exporter.js';
+import { PdfExporter, hasDigitalSignature } from './exporter/pdf-exporter.js';
 import { StudyManager } from './study/study-manager.js';
 import { RevisionPanel } from './study/revision-panel.js';
 import { QuizEngine } from './study/quiz-engine.js';
@@ -1815,7 +1815,20 @@ export class DoclyApp {
       try {
         const loadedPdf = await this.pdfViewer.loadDocument(bytes.slice(0), password);
         if (!loadedPdf) return null;
-        this.toasts.show(`Loaded ${name}`, 'success');
+        let signed = false;
+        if (!doc.sourceEncrypted) {
+          try {
+            const original = await window.PDFLib.PDFDocument.load(doc.pdfBytes, { updateMetadata: false });
+            signed = hasDigitalSignature(original);
+          } catch (error) {
+            console.warn('Could not check PDF signatures:', error.message);
+          }
+        }
+        if (signed) {
+          this.toasts.show('This PDF contains digital signatures. Saving edits will invalidate them.', 'warning', 8500);
+        } else {
+          this.toasts.show(`Loaded ${name}`, 'success');
+        }
 
         // Non-blocking background index for RAG chat & citations
         setTimeout(async () => {

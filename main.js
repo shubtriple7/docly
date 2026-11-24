@@ -7,7 +7,23 @@ let mainWindow = null;
 let fileToOpenOnStartup = null;
 
 const MAX_DOCUMENT_BYTES = 128 * 1024 * 1024;
-const documentUrl = require('node:url').pathToFileURL(path.join(__dirname, 'index.html')).href;
+const { pathToFileURL, fileURLToPath } = require('node:url');
+const documentUrl = pathToFileURL(path.join(__dirname, 'index.html')).href;
+const runtimeRoot = fs.realpathSync(__dirname);
+const runtimeFiles = new Set(['index.html', 'styles.css', 'sample-pdf.js', 'exporter.js']);
+
+function isRuntimeFile(url) {
+  if (url.hostname) return false;
+  try {
+    const filename = fs.realpathSync(fileURLToPath(url));
+    const relative = path.relative(runtimeRoot, filename).split(path.sep).join('/');
+    return runtimeFiles.has(relative) ||
+      /^(?:src|vendor|assets)\//.test(relative) ||
+      /^node_modules\/(?:pdfjs-dist|tesseract\.js)\//.test(relative);
+  } catch {
+    return false;
+  }
+}
 const saveGrants = new Map();
 let readGrants;
 
@@ -138,7 +154,8 @@ function createWindow() {
   webContents.session.setPermissionCheckHandler(() => false);
   webContents.session.webRequest.onBeforeRequest(({ url }, callback) => {
     const target = new URL(url);
-    const local = ['file:', 'blob:', 'data:'].includes(target.protocol) ||
+    const local = ['blob:', 'data:'].includes(target.protocol) ||
+      (target.protocol === 'file:' && isRuntimeFile(target)) ||
       (target.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(target.hostname));
     callback({ cancel: !local });
   });

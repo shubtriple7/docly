@@ -1,3 +1,5 @@
+const { diagnosticArtifact } = require('./diagnostic-artifacts');
+const { fixtureBytes } = require('./pdf-fixtures');
 /**
  * Docly Visual Capture & Diff Generator
  * Captures before/after screenshots of the in-place edited line
@@ -8,7 +10,7 @@ const { app, BrowserWindow } = require('electron');
 const fs = require('fs');
 const path = require('path');
 
-const artifactDir = 'C:/Users/gamin/.gemini/antigravity/brain/a0b2104f-3f55-4459-8b55-9725d8437c15';
+const artifactDir = diagnosticArtifact();
 
 app.whenReady().then(async () => {
   const win = new BrowserWindow({
@@ -28,9 +30,8 @@ app.whenReady().then(async () => {
       console.log('Capturing before & after editing screenshots...');
 
       // 1. Dark Mode PDF Capture
-      const darkPdfPath =
-        'C:/Users/gamin/Downloads/Computer_Networks_5Marks_SimpleEnglish_DarkMode.pdf';
-      const darkBytes = Array.from(fs.readFileSync(darkPdfPath));
+
+      const darkBytes = Array.from(await fixtureBytes('dark'));
 
       await win.webContents.executeJavaScript(`
         (async () => {
@@ -79,9 +80,8 @@ app.whenReady().then(async () => {
       fs.writeFileSync(path.join(artifactDir, 'phase1_darkmode_edited.png'), page1Edited.toPNG());
 
       // 2. Serif PDF Capture
-      const serifPdfPath =
-        'C:/Users/gamin/Downloads/Computer Networks Revision Notes for Repeated Questions.pdf';
-      const serifBytes = Array.from(fs.readFileSync(serifPdfPath));
+
+      const serifBytes = Array.from(await fixtureBytes('serif'));
 
       await win.webContents.executeJavaScript(`
         (async () => {

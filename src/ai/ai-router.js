@@ -392,7 +392,8 @@ Do NOT fabricate citations. Use concise, clear explanations.`;
 
   formatWithCitations(text) {
     if (!text) return '';
-    return text.replace(/\[(?:Page|p\.?)\s*(\d+)\]/gi, (match, pageNum) => {
+    const escaped = text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+    return escaped.replace(/\[(?:Page|p\.?)\s*(\d+)\]/gi, (_match, pageNum) => {
       return `<a class="ai-citation-link" data-page="${pageNum}" title="Jump to Page ${pageNum}">[p. ${pageNum}]</a>`;
     });
   }
@@ -460,10 +461,18 @@ Do NOT fabricate citations. Use concise, clear explanations.`;
 
     // Model Selector
     const modelSelect = document.getElementById('ollama-model-select');
+    const renderModels = () => {
+      const options = this.availableModels.map((model) => {
+        const option = document.createElement('option');
+        option.value = model;
+        option.textContent = model;
+        option.selected = model === this.activeModel;
+        return option;
+      });
+      modelSelect.replaceChildren(...options);
+    };
     if (modelSelect) {
-      modelSelect.innerHTML = this.availableModels
-        .map((m) => `<option value="${m}" ${m === this.activeModel ? 'selected' : ''}>${m}</option>`)
-        .join('');
+      renderModels();
       modelSelect.addEventListener('change', (e) => {
         this.activeModel = e.target.value;
         this.saveSettings();
@@ -489,9 +498,7 @@ Do NOT fabricate citations. Use concise, clear explanations.`;
           });
           if (statusText) statusText.textContent = `Ollama: Ready (${modelName})`;
           if (modelSelect) {
-            modelSelect.innerHTML = this.availableModels
-              .map((m) => `<option value="${m}" ${m === this.activeModel ? 'selected' : ''}>${m}</option>`)
-              .join('');
+            renderModels();
             modelSelect.value = modelName;
           }
         }

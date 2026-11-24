@@ -1254,7 +1254,8 @@ export class DoclyApp {
       if (stream) {
         const uBubble = document.createElement('div');
         uBubble.className = 'ai-bubble user';
-        uBubble.innerHTML = `<div class="ai-bubble-avatar">You</div><div class="ai-bubble-content"><p>${promptText}</p></div>`;
+        uBubble.innerHTML = '<div class="ai-bubble-avatar">You</div><div class="ai-bubble-content"><p></p></div>';
+        uBubble.querySelector('p').textContent = promptText;
         stream.appendChild(uBubble);
       }
 

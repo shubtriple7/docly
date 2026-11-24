@@ -339,15 +339,13 @@ export class PdfViewer {
       this.formEngine.clear();
     }
 
+    const sourceDocument = this.store.getState().documents.find((doc) => doc.id === this.store.getState().activeDocId);
     let bytesToLoad = dataOrBytes;
     if (password) {
       try {
         const decrypted = decryptPdf(dataOrBytes, password);
-        bytesToLoad = decrypted.slice(0);
-        const activeDoc = this.store.getState().documents.find((d) => d.id === this.store.getState().activeDocId);
-        if (activeDoc) {
-          activeDoc.pdfBytes = decrypted.slice(0);
-        }
+        bytesToLoad = decrypted;
+        if (sourceDocument && decrypted !== dataOrBytes) sourceDocument.sourceEncrypted = true;
       } catch (decErr) {
         if (decErr.name === 'PasswordException' || decErr.message?.includes('password')) {
           this.showPasswordDialog(null, 2, dataOrBytes);
@@ -361,7 +359,6 @@ export class PdfViewer {
       password: password || undefined
     });
 
-    const sourceDocument = this.store.getState().documents.find((doc) => doc.id === this.store.getState().activeDocId);
     loadingTask.onPassword = (updatePassword, reason) => {
       if (sourceDocument) sourceDocument.sourceEncrypted = true;
       this.showPasswordDialog(updatePassword, reason, dataOrBytes);

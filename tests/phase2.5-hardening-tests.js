@@ -188,65 +188,34 @@ app.whenReady().then(async () => {
       (async () => {
         const encBytes = new Uint8Array(${JSON.stringify(encryptedPdfBytes)});
 
-        // 1. Wrong Password Handling: clean error, no crash, retry allowed
-        window.docly.pdfViewer.showPasswordDialog(null, 2, encBytes);
-        const errModal = document.getElementById('pdf-password-modal');
-        const showsError = errModal && errModal.textContent.includes('Incorrect password');
-        if (errModal) errModal.remove();
+        const d = window.docly;
+        await d.openFileFromBytes('wrong-password.pdf', encBytes, 'wrong-password');
+        const errorModal = document.getElementById('pdf-password-modal');
+        const showsError = !!errorModal?.textContent.includes('Incorrect password');
+        errorModal?.remove();
+        const failedTab = d.getActiveDocument();
+        if (failedTab?.title === 'wrong-password.pdf') d.tabManager.closeDocument(failedTab.id);
 
-        // 2. Open with Correct Password: true decryption and page extraction
-        await window.docly.openFileFromBytes('encrypted_exam.pdf', encBytes, 'DoclySecretPassword');
-        await new Promise(r => setTimeout(r, 600));
-
-        const activeDoc = window.docly.store.getState().documents.find(d => d.id === window.docly.store.getState().activeDocId);
-        const pageCount = window.docly.pdfViewer.pdfDoc ? window.docly.pdfViewer.pdfDoc.numPages : 0;
-        
-        // 3. Edit text in the decrypted document
-        // Register an in-place text edit on page 1
-        if (!activeDoc.edits) activeDoc.edits = {};
-        if (!activeDoc.edits[1]) activeDoc.edits[1] = [];
-        activeDoc.edits[1].push({
-          lineIdx: 0,
-          originalText: 'Decrypted Secret Exam Content',
-          newText: 'Decrypted & Successfully Edited Content',
-          pdfX: 50,
-          pdfY: 700,
-          fontSize: 18,
-          fontFamily: 'Helvetica',
-          color: [0, 0, 0],
-          isUnderline: false,
-          charSpacing: 0,
-          wordSpacing: 0,
-          lineHeight: 18,
-          bbox: { x: 50, y: 700, width: 350, height: 22 }
-        });
-
-        // 4. Export the decrypted and edited document via PdfExporter
-        const { PDFDocument } = window.PDFLib;
-        const exportedBytes = await window.docly.exporter.exportPdf();
-
-        // 5. Reopen exported file in PDF.js WITHOUT password
-        const reopenedPdf = await window.pdfjsLib.getDocument({ data: exportedBytes }).promise;
-        const reopenedPageCount = reopenedPdf.numPages;
-        const reopenedPage1 = await reopenedPdf.getPage(1);
-        const textContent = await reopenedPage1.getTextContent();
-        const extractedText = textContent.items.map(i => i.str).join(' ');
-
-        return {
-          showsError,
-          pageCount,
-          exportedBytesLength: exportedBytes ? exportedBytes.length : 0,
-          reopenedPageCount,
-          extractedText,
-          hasEditedText: extractedText.includes('Decrypted & Successfully Edited Content')
-        };
+        const opened = await d.openFileFromBytes('encrypted_exam.pdf', encBytes, 'DoclySecretPassword');
+        const page = await d.pdfViewer.pdfDoc.getPage(1);
+        const text = (await page.getTextContent()).items.map((item) => item.str).join(' ');
+        let exportBlocked = false;
+        try {
+          await d.exporter.exportPdf(null, { download: false });
+        } catch (error) {
+          exportBlocked = error.message.includes('Encrypted PDFs');
+        }
+        const retained = await PDFLib.PDFDocument.load(opened.pdfBytes, { ignoreEncryption: true });
+        return { showsError, pages: d.pdfViewer.pdfDoc.numPages, text, exportBlocked, retainedEncryption: retained.isEncrypted };
       })()
     `);
 
     report(
-      '2. Encrypted PDF Decryption, Edit & Unencrypted Export (Zero Password on Reopen)',
-      encryptTest.showsError && encryptTest.pageCount === 1 && encryptTest.reopenedPageCount === 1 && encryptTest.hasEditedText,
-      `wrongPassError=${encryptTest.showsError}, pages=${encryptTest.pageCount}, reopenedPages=${encryptTest.reopenedPageCount}, exportedSize=${encryptTest.exportedBytesLength}B, text="${encryptTest.extractedText.slice(0, 40)}..."`
+      '2. Encrypted PDF wrong-password feedback, readable pages and explicit export block',
+      encryptTest.showsError && encryptTest.pages === 1 &&
+        encryptTest.text.includes('Decrypted Secret Exam Content') &&
+        encryptTest.exportBlocked && encryptTest.retainedEncryption,
+      `wrongPassword=${encryptTest.showsError}, pages=${encryptTest.pages}, exportBlocked=${encryptTest.exportBlocked}, retainedEncryption=${encryptTest.retainedEncryption}`
     );
 
     // -----------------------------------------------------------------

@@ -1,0 +1,168 @@
+<USER_REQUEST>
+You are the lead engineer on Docly (d:\Dripradar), an Electron + PDF.js +
+pdf-lib ONLYOFFICE-style desktop editor for Windows. Use the installed
+agent-skills: frontend-ui-engineering, code-review-and-quality,
+debugging-and-error-recovery, plus any planning/spec skills available.
+
+WORKING RULES (apply to every phase)
+1. Work phase by phase, in order. Do not start a phase until the previous
+   one passes its acceptance tests.
+2. Every feature needs an automated test (Playwright for Electron). No test,
+   no "done".
+3. Show before/after screenshots for every UI or rendering change.
+4. No emojis anywhere. SVG icons only. Fonts are bundled locally (no remote
+   font dependency in editing or export paths).
+5. Every failure shows a visible toast with a clear message. No silent errors.
+6. Commit after each phase with a clear message. Keep a CHANGELOG.md.
+7. At the end of each phase, report: what was built, tests passing, known
+   issues.
+
+=====================================================================
+PHASE 0: Architecture cleanup (do first)
+=====================================================================
+- Split the monolithic docly.js into ES modules:
+  /src/core (app state, event bus, tab manager, command registry)
+  /src/viewer (PDF.js rendering, zoom, scroll, thumbnails)
+  /src/pdf-editor (text engine, font resolver, color sampler, masks)
+  /src/exporter (pdf-lib export, shared render functions)
+  /src/study (highlights, flashcards, quiz, analyzer, timer)
+  /src/ai (provider router, chat, selection tools)
+  /src/ui (hub, ribbon, drawers, command palette, toasts, settings)
+- Introduce a single state store with undo/redo history that every feature
+  (text edits, highlights, notes, ink, page operations) writes to.
+- Add ESLint + Prettier, and a "npm test" script that runs everything.
+- Add a visual regression harness: screenshot the app in fixed states and
+  fail the build if the pixel diff exceeds 1%.
+- Performance budget: open a 200-page PDF in under 2 seconds to first page,
+  lazy-render pages, cache thumbnails, scrolling stays at 60fps.
+ACCEPTANCE: all existing features still work after the refactor
+(re-run the 12-feature suite), tests pass, no regressions.
+
+=====================================================================
+PHASE 1: Pixel-accurate PDF text editing (highest priority)
+=====================================================================
+PROBLEM: after editing text, the font, weight, size, spacing and width
+differ from the original. Fix it properly:
+1. Font resolution: for every text item from page.getTextContent() read
+   item.fontName, textContent.styles[fontName] and page.commonObjs.get()
+   for the real PostScript name, weight, italic flag and font class.
+   Strip subset prefixes (ABCDEF+). Map to bundled metric-compatible open
+   fonts: Helvetica/Arial -> Arimo, Times -> Tinos, Courier -> Cousine,
+   Calibri -> Carlito, Cambria -> Caladea, generic sans/serif/mono
+   fallbacks by class. Never fall back to the UI font.
+2. Subset fonts lack glyphs: if the user types a character missing from the
+   embedded font, use the mapped bundled font for the WHOLE run so the line
+   stays consistent.
+3. Metric matching: measure the original run width and match it with
+   letter-spacing (font-size changes under 1% only). Position by baseline
+   using item.transform for exact x, y, size and rotation.
+4. Style parity: sample glyph color from the dominant high-contrast pixel
+   cluster (not antialiased edges), match weight and italic.
+5. One shared renderEditedRun() used by BOTH the on-screen preview and the
+   pdf-lib exporter (embed bundled TTFs via fontkit) so screen and exported
+   PDF match exactly. Draw the background mask first, then the text.
+6. Group items into logical lines. Clicking edits the whole line.
+   contenteditable with white-space: pre, caret at click point, no
+   select-all on focus.
+7. PARAGRAPH REFLOW: detect paragraphs (same left edge, consistent line
+   spacing). Editing a paragraph rewraps the whole block within its original
+   column width, adjusting following lines, and flags overflow instead of
+   overlapping other content.
+8. FIND AND REPLACE across the whole document with case, whole-word and
+   regex options, with highlighted match navigation and replace-all that
+   preserves each run's font.
+ACCEPTANCE TESTS:
+- 5 line types (bold title, body, table cell, monospace, small footer):
+  open the editor, change nothing, commit -> pixel diff vs original < 1%.
+- Add a word, commit, export, reopen: font matches neighbours.
+- Dark-mode PDF: no white boxes or color shift.
+- Alignment within 1px at 50%, 100%, 200% zoom.
+- Reflow test: lengthen a paragraph, check wrap, no overlap.
+
+=====================================================================
+PHASE 2: PDF tools
+=====================================================================
+- OCR for scanned PDFs using Tesseract.js bundled locally (works offline).
+  Detect pages with no text layer, offer "Make searchable", add an invisible
+  text layer positioned over the scan, and make that text editable and
+  exportable. Show per-page progress and allow cancel.
+- Form filling: detect AcroForm fields (text, checkbox, radio, dropdown),
+  fill them, and flatten on export. Add a "highlight fields" toggle.
+- Signatures: draw, type (script font), or upload an image. Save signatures
+  locally, place, resize and rotate them, and bake into the export.
+- Page management in the thumbnail drawer: drag-and-drop reorder, delete,
+  rotate, duplicate, insert blank page, merge another PDF, split by range,
+  extract pages. All operations are undoable.
+- Password-protected and corrupt PDFs: prompt for the password, or show a
+  clear error and offer recovery.
+ACCEPTANCE: a test for each tool, including a scanned sample PDF becoming
+searchable and an exported form that reopens correctly filled.
+
+=====================================================================
+PHASE 3: Student study mode
+=====================================================================
+- Color-coded highlights with meaning: Concept (yellow), 5/10 Marks (green),
+  Trap/Warning (red), Formula (blue), Doubt (purple). Users can rename them.
+- Revision sheet generator: collect all highlights and notes by tag, grouped
+  by page and topic, shown in a side panel. Export as PDF, Markdown, or Anki
+  deck.
+- Flashcards and quizzes generated from the document or from highlights:
+  MCQs, short answers, and 5-mark answers with a marking scheme. Spaced
+  repetition scheduling (simple SM-2). Track score history.
+- Past-paper analyzer: load multiple PDFs, extract questions, cluster
+  similar ones, and rank topics by how often they repeat. Show a table with
+  frequency, years, and marks, and link each entry to the source page.
+- Pomodoro timer in the status bar and per-document reading progress
+  (pages read, time spent, last position).
+ACCEPTANCE: generate a revision sheet from a sample highlighted PDF, a quiz
+with 5 questions, and an analyzer result across 3 sample papers.
+
+=====================================================================
+PHASE 4: AI layer
+=====================================================================
+- Provider router: Ollama (local) is the default, Claude API is the
+  fallback or an explicit choice. Settings let the user pick a model, set
+  an API key stored via Electron safeStorage, and see which provider
+  answered. Offline mode works fully with local models.
+- Chat with the document: chunk and embed the text locally, retrieve
+  relevant chunks, answer with CITATIONS. Clicking a citation jumps to the
+  page and highlights the exact source text.
+- Floating selection menu: Explain, Simplify, Summarize, Translate,
+  Define, Make a flashcard, Insert as sticky note.
+- All AI actions are cancellable and show streaming output. Handle provider
+  errors with a clear toast and automatic fallback.
+ACCEPTANCE: tests with a mocked provider verify routing, fallback,
+citations jumping to the right page, and cancellation.
+
+=====================================================================
+PHASE 5: App-level polish and shipping
+=====================================================================
+- Tabs and sessions: restore open documents, zoom, scroll and unsaved edits
+  on launch (crash-safe autosave with recovery prompt).
+- Command palette (Ctrl+K) with fuzzy search over every command, file,
+  and setting, showing keyboard shortcuts.
+- Keyboard navigation and focus rings everywhere, with a shortcuts
+  reference screen.
+- Settings: themes (light, midnight, sepia, high contrast), autosave
+  interval, default fonts, AI provider.
+- Packaging: electron-builder NSIS installer and a portable build, with the
+  Docly icon, Start Menu and Desktop shortcuts, and file associations for
+  .pdf, .docx, .xlsx and .pptx with "Edit in Docly" context menus. Add
+  auto-update support, local crash logging, and a version/about screen.
+- Verify a clean install, an upgrade, and an uninstall on Windows.
+- Last: design (do not build yet, just document in /docs/cloud-sync.md) an
+  optional cloud sync architecture for documents and study data.
+ACCEPTANCE: installer builds and installs cleanly, sessions restore after a
+forced kill, command palette reaches every feature, the full test suite and
+visual regression pass.
+
+=====================================================================
+FINAL DELIVERABLE
+=====================================================================
+- A README with install, usage and architecture notes.
+- A test report listing every feature, its test, and its status.
+- A KNOWN_ISSUES.md that is honest about anything imperfect.
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+The current local time is: 2026-11-24T02:29:40+05:30.
+</ADDITIONAL_METADATA>

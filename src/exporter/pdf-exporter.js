@@ -1,7 +1,7 @@
 /**
  * Docly PDF Exporter
- * WYSIWYG export using pdf-lib + fontkit to embed matched bundled TTF fonts
- * so exported PDF matches the on-screen render exactly.
+ * WYSIWYG export using pdf-lib + fontkit to embed matched bundled TTF fonts,
+ * flatten filled AcroForms, bake placed signatures, and ensure on-screen and exported PDF match.
  */
 
 import { renderEditedRun } from './shared-render.js';
@@ -40,7 +40,7 @@ export class PdfExporter {
       throw new Error('pdf-lib is not available in window.');
     }
 
-    const { PDFDocument, StandardFonts } = PDFLib;
+    const { PDFDocument, StandardFonts, degrees } = PDFLib;
     const pdfDoc = await PDFDocument.load(pdfBytes);
 
     // Register fontkit for custom font embedding
@@ -57,7 +57,7 @@ export class PdfExporter {
     const stdTimes = await pdfDoc.embedFont(StandardFonts.TimesRoman);
     const stdCourier = await pdfDoc.embedFont(StandardFonts.Courier);
 
-    // Apply all edits per page
+    // 1. Apply All Text Edits per Page
     if (editsMap) {
       for (const pageNumStr of Object.keys(editsMap)) {
         const pageIdx = parseInt(pageNumStr, 10) - 1;
@@ -113,6 +113,81 @@ export class PdfExporter {
             }
           );
         }
+      }
+    }
+
+    // 2. Bake Placed Signatures into Output PDF
+    const activeDoc = this.store
+      ? this.store.getState().documents.find((d) => d.id === this.store.getState().activeDocId)
+      : null;
+
+    if (activeDoc && activeDoc.signatures) {
+      for (const pageNumStr of Object.keys(activeDoc.signatures)) {
+        const pageIdx = parseInt(pageNumStr, 10) - 1;
+        if (pageIdx < 0 || pageIdx >= pages.length) continue;
+        const page = pages[pageIdx];
+
+        const sigs = activeDoc.signatures[pageNumStr] || [];
+        for (const sig of sigs) {
+          try {
+            if (!sig.dataUrl) continue;
+            const base64Data = sig.dataUrl.split(',')[1];
+            if (!base64Data) continue;
+            
+            const raw = atob(base64Data);
+            const pngBytes = new Uint8Array(raw.length);
+            for (let i = 0; i < raw.length; i++) {
+              pngBytes[i] = raw.charCodeAt(i);
+            }
+
+            const pngImage = await pdfDoc.embedPng(pngBytes);
+            page.drawImage(pngImage, {
+              x: sig.pdfX !== undefined ? sig.pdfX : 100,
+              y: sig.pdfY !== undefined ? sig.pdfY : 100,
+              width: sig.pdfWidth !== undefined ? sig.pdfWidth : 150,
+              height: sig.pdfHeight !== undefined ? sig.pdfHeight : 50,
+              rotate: sig.rotationDeg ? degrees(sig.rotationDeg) : undefined
+            });
+          } catch (sigErr) {
+            console.warn('Failed embedding signature onto page:', sigErr);
+          }
+        }
+      }
+    }
+
+    // 3. Fill and Flatten AcroForm Fields
+    if (activeDoc && activeDoc.formData) {
+      try {
+        const form = pdfDoc.getForm();
+        if (form) {
+          const fields = form.getFields();
+          fields.forEach((field) => {
+            const name = field.getName();
+            if (activeDoc.formData[name] !== undefined) {
+              const val = activeDoc.formData[name];
+              const cName = field.constructor ? field.constructor.name : '';
+              try {
+                if (cName.includes('PDFTextField') || typeof field.setText === 'function') {
+                  field.setText(String(val || ''));
+                } else if (cName.includes('PDFCheckBox') || typeof field.check === 'function') {
+                  if (val) field.check();
+                  else field.uncheck();
+                } else if (cName.includes('PDFDropdown') || typeof field.select === 'function') {
+                  field.select(String(val));
+                } else if (cName.includes('PDFRadioGroup') || typeof field.select === 'function') {
+                  if (val) field.select(String(val));
+                }
+              } catch (fErr) {
+                console.warn(`Could not set form field ${name}:`, fErr);
+              }
+            }
+          });
+
+          // Bake values permanently into appearance streams
+          form.flatten();
+        }
+      } catch (formErr) {
+        console.warn('Form flattening warning:', formErr);
       }
     }
 

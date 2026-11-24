@@ -7,6 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-24 - Phase 2: Complete PDF Tools Engine (Offline OCR, AcroForm Filling & Flattening, Signatures, Page Management, Security & Recovery)
+### Added
+- Offline Neural OCR Engine (`src/pdf-editor/ocr-engine.js`):
+  - Locally bundled Tesseract.js (worker, wasm, and `assets/tesseract/eng.traineddata.gz`) with 100% offline execution.
+  - Automatic scanned document detection: inspects page text content and prompts with a non-intrusive "Make Searchable" banner.
+  - Progress modal with real-time percentage progress, current page status, and an abortable "Cancel" button.
+  - Generates invisible selectable/searchable text overlay (`.ocr-text-line`) positioned over the page scan matching bounding boxes.
+  - Full bidirectional integration with `TextEngine` so scanned text is immediately clickable, editable in-place, and exportable via `pdf-lib`.
+- Interactive AcroForm Engine (`src/pdf-editor/form-engine.js`):
+  - Automatic detection of AcroForm fields (text fields, checkboxes, radio groups, dropdown choices).
+  - Renders live interactive HTML overlay controls directly matching PDF widget coordinates.
+  - "Highlight Fields" ribbon toggle (`command: pdf-highlight-fields`): provides blue visual tinting (`rgba(0, 120, 215, 0.14)`) and subtle borders over all fillable fields.
+  - WYSIWYG Form Flattening on PDF Export: user-filled values are written directly into `pdfDoc.getForm()` and flattened via `form.flatten()`, baking values permanently into the document appearance streams.
+- Enhanced Signature Manager (`src/pdf-editor/signature-manager.js`):
+  - Triple input mode: Draw (smooth bezier curves with color palette and clear), Type (cursive script rendering), and Upload (PNG, JPEG, SVG with transparency).
+  - LocalStorage signature library (`docly_saved_signatures`): one-click reuse and deletion of saved user signatures.
+  - Placed signature manipulation: 4 corner resize handles (`.sig-handle`) and top rotation handle (`.sig-rot-handle`).
+  - True PDF export baking: converts signature PNG data URLs into bytes and embeds them via `pdfDoc.embedPng()` and `page.drawImage()` with exact point coordinates and rotation angle.
+- Thumbnail Drawer Page Management & Drag-and-Drop Reordering (`src/viewer/thumbnail-drawer.js`, `src/pdf-editor/page-manager.js`):
+  - Native HTML5 Drag and Drop reordering on thumbnail cards (`draggable="true"`, drop insertion indicator).
+  - Per-thumbnail action controls: Rotate 90° CW, Duplicate Page, Delete Page, Insert Blank Page.
+  - PDF document structure operations via `pdf-lib`: `reorderPage()`, `rotatePage()`, `deletePage()`, `duplicatePage()`, `insertBlankPage()`, `splitByRange()`, `extractPages()`, and `mergePdfWithBytes()`.
+  - Comprehensive Undo/Redo: every page management action is recorded with `store.pushAction()` for instantaneous Ctrl+Z / Ctrl+Y recovery.
+- Password-Protected & Corrupt PDF Security Engine (`src/viewer/pdf-viewer.js`):
+  - Password modal dialog: intercepts PDF.js `PasswordException` / `onPassword` callback, offering password input, reveal visibility toggle, and unlock submission.
+  - Automatic damage recovery: intercepts parsing/format errors on corrupt PDFs and attempts sanitization and repair via `PDFDocument.load(bytes, { ignoreEncryption: true })` with descriptive visible toasts.
+- Automated Acceptance Suite (`tests/phase2-tests.js`):
+  - 5/5 passing tests covering all Phase 2 capabilities (scanned OCR generation, AcroForm filling and export flattening roundtrip, signature placement and embedding, thumbnail drag & drop reorder, rotate, duplicate, delete, and password/recovery handling).
+- Visual Evidence Artifacts:
+  - `phase2_acroform_fields.png`: Interactive AcroForm fields with field highlighting.
+  - `phase2_placed_signature.png`: Placed signature with 4-corner resize handles and rotation stem.
+  - `phase2_ocr_banner.png`: Scanned document detection prompt banner.
+  - `phase2_password_modal.png`: Password unlock prompt modal dialog.
+
 ## [0.5.0] - 2026-11-24 - End-to-End Office Suite, Contract Verification Gate & Font Antialiasing Parity
 ### Added
 - Complete Office Editor Suite across all 4 document formats:

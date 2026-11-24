@@ -1867,3 +1867,235 @@ button.disabled,
   border: 1px solid #d9dbe0;
   overflow: hidden;
 }
+
+/* ── Phase 2: PDF Tools (OCR, AcroForms, Signatures, Thumbnails) ───────── */
+
+/* 1. OCR Scanned Document Banner */
+.ocr-prompt-banner {
+  background: #f0f7ff;
+  border-bottom: 1px solid #c7e0f8;
+  padding: 8px 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  box-shadow: 0 2px 8px rgba(0, 120, 215, 0.08);
+  z-index: 100;
+  position: sticky;
+  top: 0;
+}
+
+.ocr-banner-content {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ocr-banner-icon {
+  color: #0078d4;
+  flex-shrink: 0;
+}
+
+.ocr-banner-text {
+  font-size: 13px;
+  color: #1e3a8a;
+  font-weight: 500;
+}
+
+.ocr-banner-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.ocr-btn-primary {
+  padding: 5px 14px;
+  background: #0078d4;
+  color: #fff;
+  border: none;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.ocr-btn-primary:hover {
+  background: #006abc;
+}
+
+.ocr-btn-secondary {
+  padding: 5px 12px;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  color: #475569;
+  border-radius: 4px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.ocr-btn-secondary:hover {
+  background: #f8fafc;
+}
+
+/* 2. Interactive AcroForm Fields */
+.page-form-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 20;
+}
+
+.docly-form-widget {
+  box-sizing: border-box;
+}
+
+.docly-form-widget.highlighted {
+  background: rgba(0, 120, 215, 0.14) !important;
+  outline: 1px solid rgba(0, 120, 215, 0.45);
+  border-radius: 2px;
+}
+
+.form-input-text {
+  width: 100%;
+  height: 100%;
+  border: 1px solid #cbd5e1;
+  background: rgba(255, 255, 255, 0.9);
+  padding: 2px 6px;
+  font-size: 13px;
+  font-family: inherit;
+  color: #1e293b;
+  box-sizing: border-box;
+  outline: none;
+  border-radius: 2px;
+  transition: border-color 0.15s;
+}
+
+.form-input-text:focus {
+  border-color: #0078d4;
+  background: #ffffff;
+}
+
+.form-multiline {
+  resize: vertical;
+}
+
+.form-input-checkbox,
+.form-input-radio {
+  cursor: pointer;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+.form-input-select {
+  width: 100%;
+  height: 100%;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  font-size: 12px;
+  color: #1e293b;
+  border-radius: 2px;
+  outline: none;
+  cursor: pointer;
+}
+
+/* 3. Placed Signatures & Handles */
+.annot-signature-placed {
+  border: 1px dashed #0078d4;
+  border-radius: 4px;
+  box-sizing: border-box;
+  background: rgba(255, 255, 255, 0.05);
+  transition: box-shadow 0.15s;
+}
+
+.annot-signature-placed:hover {
+  box-shadow: 0 0 0 1px #0078d4;
+}
+
+.sig-handle {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  background: #ffffff;
+  border: 1.5px solid #0078d4;
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+
+.sig-handle.tl { top: -4.5px; left: -4.5px; cursor: nwse-resize; }
+.sig-handle.tr { top: -4.5px; right: -4.5px; cursor: nesw-resize; }
+.sig-handle.bl { bottom: -4.5px; left: -4.5px; cursor: nesw-resize; }
+.sig-handle.br { bottom: -4.5px; right: -4.5px; cursor: nwse-resize; }
+
+.sig-rot-handle {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  background: #0078d4;
+  border: 1.5px solid #ffffff;
+  border-radius: 50%;
+  top: -18px;
+  left: 50%;
+  transform: translateX(-50%);
+  cursor: grab;
+}
+
+.sig-rot-handle::after {
+  content: '';
+  position: absolute;
+  width: 1px;
+  height: 14px;
+  background: #0078d4;
+  top: 9px;
+  left: 4px;
+}
+
+/* 4. Thumbnail Reordering & Action Controls */
+.thumb-item.dragging {
+  opacity: 0.4;
+  border: 2px dashed #0078d4 !important;
+}
+
+.thumb-item.drag-over-top {
+  border-top: 3px solid #0078d4 !important;
+}
+
+.thumb-item.drag-over-bottom {
+  border-bottom: 3px solid #0078d4 !important;
+}
+
+.thumb-info-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 6px;
+  background: rgba(0, 0, 0, 0.2);
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.thumb-actions {
+  display: flex;
+  gap: 3px;
+  opacity: 0.7;
+  transition: opacity 0.15s;
+}
+
+.thumb-item:hover .thumb-actions {
+  opacity: 1;
+}
+
+.thumb-btn-action {
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.thumb-btn-action:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}

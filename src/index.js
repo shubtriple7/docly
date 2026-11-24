@@ -25,6 +25,9 @@ import { DocxEditor } from './docx-editor/docx-editor.js';
 import { PresentationEditor } from './presentation/presentation-editor.js';
 import { PdfPageManager } from './pdf-editor/page-manager.js';
 import { AnnotationManager } from './pdf-editor/annotation-manager.js';
+import { FormEngine } from './pdf-editor/form-engine.js';
+import { OcrEngine } from './pdf-editor/ocr-engine.js';
+import { SignatureManager } from './pdf-editor/signature-manager.js';
 
 export class DoclyApp {
   constructor() {
@@ -51,6 +54,12 @@ export class DoclyApp {
     this.presentation = new PresentationEditor(this.store, this.eventBus, this.toasts);
     this.pageManager = new PdfPageManager(this.pdfViewer, this.store, this.eventBus, this.toasts);
     this.annotations = new AnnotationManager(this.store, this.eventBus, this.toasts);
+    this.formEngine = new FormEngine(this.store, this.eventBus, this.toasts);
+    this.ocrEngine = new OcrEngine(this.store, this.eventBus, this.toasts, this.textEngine);
+    this.signatures = new SignatureManager(this.store, this.eventBus, this.toasts);
+    this.pdfViewer.setFormEngine(this.formEngine);
+    this.pdfViewer.setOcrEngine(this.ocrEngine);
+    this.thumbnails.setPageManager(this.pageManager);
     this.sheetGrid = null;
   }
 
@@ -735,6 +744,106 @@ export class DoclyApp {
       supportedTypes: ['pdf'],
       disabledReason: 'Only available in PDF mode',
       run: () => this.commands.execute('file.export-pdf')
+    });
+
+    this.commands.register('pdf.ocr', {
+      name: 'Make Searchable (Offline OCR)',
+      category: 'PDF Tools',
+      supportedTypes: ['pdf'],
+      disabledReason: 'Only available in PDF mode',
+      run: () => {
+        if (!this.pdfViewer.pdfDoc) {
+          this.toasts.show('No PDF document loaded for OCR.', 'warning');
+          return;
+        }
+        this.ocrEngine.runOcrOnDocument(this.pdfViewer.pdfDoc);
+      }
+    });
+
+    this.commands.register('pdf.highlight-fields', {
+      name: 'Toggle Form Fields Highlight',
+      category: 'PDF Tools',
+      supportedTypes: ['pdf'],
+      disabledReason: 'Only available in PDF mode',
+      run: () => this.formEngine.toggleFieldHighlight()
+    });
+
+    this.commands.register('pdf.signature', {
+      name: 'Add Signature',
+      category: 'PDF Tools',
+      supportedTypes: ['pdf'],
+      disabledReason: 'Only available in PDF mode',
+      run: () => this.signatures.openSignatureDialog()
+    });
+
+    this.commands.register('pdf.rotate-page', {
+      name: 'Rotate Page 90° Clockwise',
+      category: 'PDF Tools',
+      supportedTypes: ['pdf'],
+      disabledReason: 'Only available in PDF mode',
+      run: () => this.pageManager.rotatePage(null, 90)
+    });
+
+    this.commands.register('pdf.insert-page', {
+      name: 'Insert Blank Page',
+      category: 'PDF Tools',
+      supportedTypes: ['pdf'],
+      disabledReason: 'Only available in PDF mode',
+      run: () => this.pageManager.insertBlankPage()
+    });
+
+    this.commands.register('pdf.delete-page', {
+      name: 'Delete Current Page',
+      category: 'PDF Tools',
+      supportedTypes: ['pdf'],
+      disabledReason: 'Only available in PDF mode',
+      run: () => this.pageManager.deletePage()
+    });
+
+    this.commands.register('pdf.duplicate-page', {
+      name: 'Duplicate Current Page',
+      category: 'PDF Tools',
+      supportedTypes: ['pdf'],
+      disabledReason: 'Only available in PDF mode',
+      run: () => this.pageManager.duplicatePage()
+    });
+
+    this.commands.register('pdf.split-range', {
+      name: 'Split PDF by Range',
+      category: 'PDF Tools',
+      supportedTypes: ['pdf'],
+      disabledReason: 'Only available in PDF mode',
+      run: () => {
+        const range = prompt('Enter page ranges to split (e.g. 1-2, 3-5):', '1');
+        if (range) this.pageManager.splitByRange(range);
+      }
+    });
+
+    this.commands.register('pdf.extract-page', {
+      name: 'Extract Current Page',
+      category: 'PDF Tools',
+      supportedTypes: ['pdf'],
+      disabledReason: 'Only available in PDF mode',
+      run: () => this.pageManager.extractPages([this.pageManager.getCurrentPageNum()])
+    });
+
+    this.commands.register('pdf.merge-pdf', {
+      name: 'Merge External PDF',
+      category: 'PDF Tools',
+      supportedTypes: ['pdf'],
+      disabledReason: 'Only available in PDF mode',
+      run: () => {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.accept = 'application/pdf';
+        input.onchange = async (e) => {
+          const file = e.target.files && e.target.files[0];
+          if (!file) return;
+          const buf = await file.arrayBuffer();
+          await this.pageManager.mergePdfWithBytes(new Uint8Array(buf), file.name);
+        };
+        input.click();
+      }
     });
 
     // ── AI COMMANDS (Self-contained, non-blocking) ──

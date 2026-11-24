@@ -193,15 +193,23 @@ function buildAppMenu() {
       label: 'Help',
       submenu: [
         {
+          label: 'Keyboard Shortcuts Reference',
+          accelerator: 'CmdOrCtrl+/',
+          click: () => mainWindow && mainWindow.webContents.send('app:trigger-action', 'open-shortcuts')
+        },
+        {
+          label: 'Open Command Palette',
+          accelerator: 'CmdOrCtrl+K',
+          click: () => mainWindow && mainWindow.webContents.send('app:trigger-action', 'open-palette')
+        },
+        {
+          label: 'Restore Previous Session...',
+          click: () => mainWindow && mainWindow.webContents.send('app:trigger-action', 'restore-session')
+        },
+        { type: 'separator' },
+        {
           label: 'About Docly Desktop Editors',
-          click: () => {
-            dialog.showMessageBox(mainWindow, {
-              type: 'info',
-              title: 'About Docly',
-              message: 'Docly Desktop Editors v1.0.0',
-              detail: 'Complete Office Suite for Documents (DOCX), Spreadsheets (XLSX), and In-Place PDF Editing.\nEngineered faithfully from the architecture of ONLYOFFICE DesktopEditors.'
-            });
-          }
+          click: () => mainWindow && mainWindow.webContents.send('app:trigger-action', 'open-about')
         }
       ]
     }
@@ -400,6 +408,129 @@ ipcMain.handle('ollama:start-service', async () => {
   return { success: false, error: 'Ollama binary not found on local disk.' };
 });
 
+// ── LOCAL CRASH LOGGING ──
+function getCrashLogPath() {
+  const logDir = path.join(app.getPath('userData'), 'logs');
+  if (!fs.existsSync(logDir)) fs.mkdirSync(logDir, { recursive: true });
+  return path.join(logDir, 'crash.log');
+}
+
+function appendCrashLog(entry) {
+  try {
+    const p = getCrashLogPath();
+    const line = `[${new Date().toISOString()}] [${entry.type || 'ERROR'}] ${entry.message || ''}\n${entry.stack || ''}\n${'-'.repeat(60)}\n`;
+    fs.appendFileSync(p, line, 'utf-8');
+  } catch (err) {
+    console.error('Failed appending crash log:', err);
+  }
+}
+
+process.on('uncaughtException', (err) => {
+  console.error('Uncaught Exception in Main Process:', err);
+  appendCrashLog({ type: 'MAIN_UNCAUGHT', message: err.message, stack: err.stack });
+});
+
+process.on('unhandledRejection', (reason) => {
+  console.error('Unhandled Rejection in Main Process:', reason);
+  appendCrashLog({ type: 'MAIN_UNHANDLED_REJECTION', message: String(reason), stack: reason && reason.stack });
+});
+
+ipcMain.handle('log:crash', async (event, entry) => {
+  appendCrashLog(entry || {});
+  return { success: true };
+});
+
+ipcMain.handle('log:get-crashes', async () => {
+  try {
+    const p = getCrashLogPath();
+    if (fs.existsSync(p)) return fs.readFileSync(p, 'utf-8');
+  } catch {}
+  return '';
+});
+
+// ── SESSION JOURNAL (CRASH RECOVERY) ──
+function getSessionPath() {
+  return path.join(app.getPath('userData'), 'session_journal.json');
+}
+
+ipcMain.handle('session:save', async (event, sessionData) => {
+  try {
+    const sPath = getSessionPath();
+    const tmpPath = sPath + '.tmp';
+    fs.writeFileSync(tmpPath, JSON.stringify(sessionData, null, 2), 'utf-8');
+    fs.renameSync(tmpPath, sPath);
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+ipcMain.handle('session:get', async () => {
+  try {
+    const sPath = getSessionPath();
+    if (fs.existsSync(sPath)) {
+      return JSON.parse(fs.readFileSync(sPath, 'utf-8'));
+    }
+  } catch (err) {
+    console.warn('Failed reading session journal:', err);
+  }
+  return null;
+});
+
+ipcMain.handle('session:clear', async () => {
+  try {
+    const sPath = getSessionPath();
+    if (fs.existsSync(sPath)) {
+      fs.unlinkSync(sPath);
+    }
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+// ── PERSISTENT APP SETTINGS ──
+function getSettingsPath() {
+  return path.join(app.getPath('userData'), 'docly_settings.json');
+}
+
+ipcMain.handle('store:get-settings', async () => {
+  try {
+    const p = getSettingsPath();
+    if (fs.existsSync(p)) return JSON.parse(fs.readFileSync(p, 'utf-8'));
+  } catch (err) {
+    console.warn('Failed reading settings:', err);
+  }
+  return null;
+});
+
+ipcMain.handle('store:save-settings', async (event, settings) => {
+  try {
+    const p = getSettingsPath();
+    const tmp = p + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(settings, null, 2), 'utf-8');
+    fs.renameSync(tmp, p);
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+});
+
+// ── APP INFO ──
+ipcMain.handle('system:get-app-info', async () => {
+  return {
+    name: 'Docly Desktop Editors',
+    version: app.getVersion() || '1.0.0',
+    electron: process.versions.electron,
+    chrome: process.versions.chrome,
+    node: process.versions.node,
+    v8: process.versions.v8,
+    platform: process.platform,
+    arch: process.arch,
+    userData: app.getPath('userData')
+  };
+});
+
 // App lifecycle
 app.whenReady().then(() => {
   createWindow();
@@ -407,6 +538,17 @@ app.whenReady().then(() => {
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
+});
+
+app.on('before-quit', () => {
+  try {
+    const sPath = getSessionPath();
+    if (fs.existsSync(sPath)) {
+      const data = JSON.parse(fs.readFileSync(sPath, 'utf-8'));
+      data.crashed = false;
+      fs.writeFileSync(sPath, JSON.stringify(data, null, 2), 'utf-8');
+    }
+  } catch {}
 });
 
 app.on('window-all-closed', () => {

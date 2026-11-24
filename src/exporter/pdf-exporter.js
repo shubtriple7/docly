@@ -43,6 +43,15 @@ export class PdfExporter {
       throw new Error('No active PDF document loaded to export.');
     }
     if (activeDoc.sourceEncrypted) throw new Error('Encrypted PDFs can be opened but cannot be saved or exported.');
+    if (options.preserveOriginal &&
+        !Object.values(activeDoc.edits || {}).some((edits) => edits?.length) &&
+        !Object.values(activeDoc.signatures || {}).some((signatures) => signatures?.length) &&
+        !Object.keys(activeDoc.formData || {}).length &&
+        !activeDoc.highlights?.length &&
+        !activeDoc.pdfAnnotations?.length &&
+        !activeDoc.inkStrokes?.length) {
+      return activeDoc.pdfBytes;
+    }
     const name = outputFileName || activeDoc.title || 'exported_document.pdf';
     return this.exportDocument(activeDoc.pdfBytes, activeDoc.edits || {}, name, options);
   }

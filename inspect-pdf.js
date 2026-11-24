@@ -1,9 +1,7 @@
 const fs = require('fs');
-const path = require('path');
-const pdfjs = require('./vendor/pdf.min.js');
-pdfjs.GlobalWorkerOptions.workerSrc = path.join(__dirname, 'vendor', 'pdf.worker.min.js');
 
 (async () => {
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const data = new Uint8Array(fs.readFileSync('C:/Users/gamin/Downloads/Computer_Networks_5Marks_SimpleEnglish_DarkMode.pdf'));
   const doc = await pdfjs.getDocument({ data }).promise;
   const page = await doc.getPage(1);

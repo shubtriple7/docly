@@ -338,9 +338,7 @@ export class PdfViewer {
 
     const loadingTask = window.pdfjsLib.getDocument({
       data: bytesToLoad.slice(0),
-      password: password || undefined,
-      cMapUrl: './vendor/cmaps/',
-      cMapPacked: true
+      password: password || undefined
     });
 
     loadingTask.onPassword = (updatePassword, reason) => {
@@ -483,9 +481,7 @@ export class PdfViewer {
           activeDoc.pdfBytes = recoveryResult.repairedBytes;
         }
         const recoveredPdfDoc = await window.pdfjsLib.getDocument({
-          data: recoveryResult.repairedBytes,
-          cMapUrl: './vendor/cmaps/',
-          cMapPacked: true
+          data: recoveryResult.repairedBytes
         }).promise;
 
         this.pdfDoc = recoveredPdfDoc;
@@ -511,9 +507,7 @@ export class PdfViewer {
 
       console.log('PDF successfully sanitized and repaired via pdf-lib!');
       const recoveredPdfDoc = await window.pdfjsLib.getDocument({
-        data: repairedBytes,
-        cMapUrl: './vendor/cmaps/',
-        cMapPacked: true
+        data: repairedBytes
       }).promise;
 
       this.pdfDoc = recoveredPdfDoc;

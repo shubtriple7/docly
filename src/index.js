@@ -3,6 +3,7 @@
  * Central Application Coordinator
  */
 
+import './viewer/pdfjs.js';
 import { globalStore } from './core/store.js';
 import { globalEventBus } from './core/event-bus.js';
 import { globalCommandRegistry } from './core/command-registry.js';

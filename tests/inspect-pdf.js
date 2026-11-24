@@ -1,8 +1,9 @@
 const { app } = require('electron');
 const fs = require('fs');
-const pdfjs = require('../vendor/pdf.min.js');
+
 
 app.whenReady().then(async () => {
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   async function inspect(filePath) {
     console.log('\n=== Inspecting:', filePath, '===');
     const data = new Uint8Array(fs.readFileSync(filePath));

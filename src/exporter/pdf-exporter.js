@@ -5,6 +5,7 @@
  */
 
 import { renderEditedRun } from './shared-render.js';
+import { normalizePdfLink } from '../pdf-editor/pdf-link.js';
 
 export { renderEditedRun };
 
@@ -358,14 +359,16 @@ export class PdfExporter {
                 height: annot.pdfHeight
               });
             }
-          } else if (annot.type === 'link' && annot.url) {
+          } else if (annot.type === 'link') {
+            const url = normalizePdfLink(annot.url);
+            if (!url) continue;
             const linkDict = pdfDoc.context.obj({
               Type: 'Annot',
               Subtype: 'Link',
               Rect: [annot.pdfX, annot.pdfY, annot.pdfX + (annot.pdfWidth || 120), annot.pdfY + (annot.pdfHeight || 20)],
               Border: [0, 0, 1],
               C: [0, 0.47, 0.83],
-              A: pdfDoc.context.obj({ Type: 'Action', S: 'URI', URI: PDFString.of(annot.url) })
+              A: pdfDoc.context.obj({ Type: 'Action', S: 'URI', URI: PDFString.of(url) })
             });
             const ref = pdfDoc.context.register(linkDict);
             let annots = page.node.Annots();
@@ -374,7 +377,7 @@ export class PdfExporter {
               page.node.set(PDFName.of('Annots'), annots);
             }
             annots.push(ref);
-            page.drawText(annot.url, { x: annot.pdfX + 2, y: annot.pdfY + 5, size: 10, font: stdHelvetica, color: rgb(0, 0.47, 0.83) });
+            page.drawText(url, { x: annot.pdfX + 2, y: annot.pdfY + 5, size: 10, font: stdHelvetica, color: rgb(0, 0.47, 0.83) });
           } else if (annot.type === 'note' && annot.text) {
             const noteDict = pdfDoc.context.obj({
               Type: 'Annot',

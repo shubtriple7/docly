@@ -71,8 +71,15 @@ app.whenReady().then(async () => {
         const hasStatusChip = !!statusChip && !!statusText;
         const hasModels = modelSelect && modelSelect.options.length >= 3;
 
-        // 4. Model Pull Flow
-        const pullRes = await app.ai.pullModel('deepseek-r1:8b');
+        // Isolate the acceptance test from the host daemon and registry.
+        app.ai.ollama.pull = async () => ({ success: true });
+        app.ai.ollama.isOnline = async () => true;
+        app.ai.ollama.chat = async ({ onChunk }) => {
+          const answer = 'Transport summary [p. 1]';
+          onChunk?.(answer, answer);
+          return answer;
+        };
+        const pullRes = await app.ai.pullModel('fixture-model');
         const pullWorks = pullRes && pullRes.success;
 
         // 5. Streaming chat & Citations that jump to pages
@@ -397,7 +404,7 @@ app.whenReady().then(async () => {
         }
 
         // Export with form.updateFieldAppearances(font) and form.flatten()
-        const exportedFormBytes = await window.docly.exporter.exportPdf();
+        const exportedFormBytes = await window.docly.exporter.exportPdf(null, { flattenForms: true, download: false });
 
         // Reopen in PDF.js and verify text extraction
         const reopenedForm = await window.pdfjsLib.getDocument({ data: exportedFormBytes }).promise;

@@ -101,7 +101,7 @@ app.whenReady().then(async () => {
         const annotations = await p1.getAnnotations();
 
         const hlAnnot = annotations.find((a) => a.subtype === 'Highlight');
-        const hasQuadPoints = hlAnnot && Array.isArray(hlAnnot.quadPoints) && hlAnnot.quadPoints.length > 0;
+        const hasQuadPoints = hlAnnot && (Array.isArray(hlAnnot.quadPoints) || ArrayBuffer.isView(hlAnnot.quadPoints)) && hlAnnot.quadPoints.length > 0;
         const annotHasNote = hlAnnot && hlAnnot.contentsObj && hlAnnot.contentsObj.str === 'Key transport layer primitive';
 
         // Check coordinate precision (must match within 1 pt)

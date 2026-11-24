@@ -130,11 +130,10 @@ app.whenReady().then(async () => {
         (async () => {
           // Verify rotated text coordinate transform handling
           const blocks = Array.from(document.querySelectorAll('.text-edit-block'));
-          // Synthetic rotation test on a line block
-          const line = blocks[0];
-          line.dataset.rotationDeg = '90';
-          line.style.transform = 'rotate(-90deg)';
-          const hasTransform = line.style.transform.includes('rotate');
+          const line = blocks.find((block) => block.dataset.currentText.includes('Rotated label'));
+          if (!line) return { hasTransform: false, maskRotated: false };
+          const hasTransform = Math.abs(Number(line.dataset.rotationDeg)) === 90 &&
+            line.style.transform.includes('rotate');
 
           // Verify text-engine passes rotationDeg to editData
           window.docly.textEngine.commitTextChange(line, line.dataset.currentText + ' ');
@@ -143,8 +142,6 @@ app.whenReady().then(async () => {
           const maskRotated = mask && mask.style.transform.includes('rotate');
 
           // Clean up
-          line.dataset.rotationDeg = '0';
-          line.style.transform = '';
           window.docly.textEngine.commitTextChange(line, line.dataset.originalText);
 
           return {
@@ -324,8 +321,9 @@ app.whenReady().then(async () => {
           const doc = window.docly.getActiveDocument();
           const exportedBytes = await window.docly.exporter.exportDocument(
             doc.pdfBytes,
-            doc.edits || {},
-            'pixel_diff_test.pdf'
+            {},
+            'pixel_diff_test.pdf',
+            { download: false }
           );
 
           // Render exported PDF page 1 via PDF.js to offscreen canvas matching on-screen DPR

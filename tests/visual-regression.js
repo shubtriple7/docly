@@ -9,7 +9,7 @@ const path = require('path');
 class VisualRegressionHarness {
   constructor(baselineDir, diffDir) {
     this.baselineDir = baselineDir || path.join(__dirname, 'baselines');
-    this.diffDir = diffDir || path.join(__dirname, 'diffs');
+    this.diffDir = diffDir || path.join(process.env.DOCLY_TEST_ARTIFACTS || require('node:os').tmpdir(), 'diffs');
     this.ensureDirs();
   }
 

@@ -31,18 +31,26 @@ function getReadGrants() {
   return readGrants;
 }
 
+function atomicWrite(filename, content) {
+  const temp = path.join(path.dirname(filename), '.docly-' + randomUUID() + '.tmp');
+  try {
+    fs.writeFileSync(temp, content, { flag: 'wx', flush: true });
+    fs.renameSync(temp, filename);
+  } finally {
+    fs.rmSync(temp, { force: true });
+  }
+}
+
 function authorizeRead(filePath) {
   const grants = getReadGrants();
   grants.delete(filePath);
   grants.add(filePath);
   if (grants.size > 500) grants.delete(grants.values().next().value);
   const journal = path.join(app.getPath('userData'), 'document-grants.json');
-  const temp = journal + '.' + randomUUID() + '.tmp';
   try {
-    fs.writeFileSync(temp, JSON.stringify([...grants]), { flag: 'wx' });
-    fs.renameSync(temp, journal);
-  } finally {
-    fs.rmSync(temp, { force: true });
+    atomicWrite(journal, JSON.stringify([...grants]));
+  } catch (error) {
+    console.warn('Could not persist document access:', error.message);
   }
 }
 
@@ -368,13 +376,7 @@ ipcMain.handle('file:save-bytes', async (event, payload) => {
     if (!(bytes instanceof Uint8Array) || bytes.byteLength > MAX_DOCUMENT_BYTES) {
       throw new Error('Unsupported document data or size');
     }
-    const temp = path.join(path.dirname(filePath), '.docly-' + randomUUID() + '.tmp');
-    try {
-      fs.writeFileSync(temp, bytes, { flag: 'wx' });
-      fs.renameSync(temp, filePath);
-    } finally {
-      fs.rmSync(temp, { force: true });
-    }
+    atomicWrite(filePath, bytes);
     saveGrants.delete(filePath);
     authorizeRead(filePath);
     return { success: true };
@@ -401,8 +403,7 @@ const getStudyStorePaths = () => {
   return {
     storePath: path.join(userDataDir, 'docly_study_store.json'),
     backupPath: path.join(userDataDir, 'docly_study_store.bak'),
-    tempPath: path.join(userDataDir, 'docly_study_store.tmp'),
-    userDataDir
+
   };
 };
 
@@ -428,15 +429,19 @@ ipcMain.handle('store:get-study-data', async () => {
 });
 
 ipcMain.handle('store:save-study-data', async (event, data) => {
-  const { storePath, backupPath, tempPath } = getStudyStorePaths();
+  const { storePath, backupPath } = getStudyStorePaths();
   try {
     const content = JSON.stringify(data, null, 2);
-    // 1. Write to temp file
-    fs.writeFileSync(tempPath, content, 'utf-8');
-    // 2. Atomic rename to target store
-    fs.renameSync(tempPath, storePath);
-    // 3. Create backup copy
-    fs.copyFileSync(storePath, backupPath);
+    let previous;
+    try {
+      previous = fs.readFileSync(storePath, 'utf8');
+      JSON.parse(previous);
+    } catch (error) {
+      if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+      previous = null;
+    }
+    if (previous !== null) atomicWrite(backupPath, previous);
+    atomicWrite(storePath, content);
     return { success: true };
   } catch (err) {
     console.error('Failed saving study data atomically:', err);
@@ -495,7 +500,7 @@ ipcMain.handle('store:save-embeddings', async (event, { fingerprint, data }) => 
       throw new RangeError('Embedding cache entry exceeds 32 MiB');
     }
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    fs.writeFileSync(filePath, content, 'utf-8');
+    atomicWrite(filePath, content);
     return { success: true };
   } catch (err) {
     console.warn('Failed saving embeddings cache:', err);
@@ -573,9 +578,7 @@ function getSessionPath() {
 ipcMain.handle('session:save', async (event, sessionData) => {
   try {
     const sPath = getSessionPath();
-    const tmpPath = sPath + '.tmp';
-    fs.writeFileSync(tmpPath, JSON.stringify(sessionData, null, 2), 'utf-8');
-    fs.renameSync(tmpPath, sPath);
+    atomicWrite(sPath, JSON.stringify(sessionData, null, 2));
     return { success: true };
   } catch (err) {
     return { success: false, error: err.message };
@@ -624,9 +627,7 @@ ipcMain.handle('store:get-settings', async () => {
 ipcMain.handle('store:save-settings', async (event, settings) => {
   try {
     const p = getSettingsPath();
-    const tmp = p + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(settings, null, 2), 'utf-8');
-    fs.renameSync(tmp, p);
+    atomicWrite(p, JSON.stringify(settings, null, 2));
     return { success: true };
   } catch (err) {
     return { success: false, error: err.message };
@@ -663,7 +664,7 @@ app.on('before-quit', () => {
     if (fs.existsSync(sPath)) {
       const data = JSON.parse(fs.readFileSync(sPath, 'utf-8'));
       data.crashed = false;
-      fs.writeFileSync(sPath, JSON.stringify(data, null, 2), 'utf-8');
+      atomicWrite(sPath, JSON.stringify(data, null, 2));
     }
   } catch {}
 });

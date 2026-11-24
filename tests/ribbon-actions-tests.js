@@ -163,12 +163,24 @@ app.whenReady().then(async () => {
         await new Promise((r) => setTimeout(r, 60));
         const inkStrokesCount = (window.docly.getActiveDocument()?.inkStrokes || []).length;
 
-        // 7. Test AI & Plugins -> Summarize
+        // 7. Test AI & Plugins -> Summarize + Drawer Header Alignment
         document.querySelector('.ribbon-tab-btn[data-ribbon="ai-tools"]').click();
         document.getElementById('btn-ai-summarize').click();
         await new Promise((r) => setTimeout(r, 250));
         const aiDrawerOpen = !document.getElementById('editor-right-drawer').classList.contains('hidden');
         const aiBubbles = document.querySelectorAll('#ai-chat-stream .ai-bubble').length;
+        const headerEl = document.querySelector('#editor-right-drawer .drawer-header');
+        const titleEl = document.querySelector('#editor-right-drawer .drawer-title-group');
+        const closeEl = document.getElementById('btn-close-right-drawer');
+        const headerRect = headerEl ? headerEl.getBoundingClientRect() : null;
+        const titleRect = titleEl ? titleEl.getBoundingClientRect() : null;
+        const closeRect = closeEl ? closeEl.getBoundingClientRect() : null;
+        const aiHeaderAligned = Boolean(
+          headerRect && titleRect && closeRect &&
+          headerRect.height <= 46 &&
+          Math.abs(titleRect.top - closeRect.top) < 12 &&
+          closeRect.left > titleRect.right
+        );
 
         return {
           errors,
@@ -189,7 +201,8 @@ app.whenReady().then(async () => {
           inkMode,
           inkStrokesCount,
           aiDrawerOpen,
-          aiBubbles
+          aiBubbles,
+          aiHeaderAligned
         };
       })()
     `);
@@ -205,8 +218,8 @@ app.whenReady().then(async () => {
       `dark=${res.darkCanvasOn}, spread=${res.twoPageOn}`);
     report('6. PDF Tools Tab Highlighter & Ink Drawing', res.hlMode && res.hlCount >= 1 && res.inkMode && res.inkStrokesCount >= 1,
       `highlights=${res.hlCount}, inkStrokes=${res.inkStrokesCount}`);
-    report('7. AI & Plugins Summarize Streams Response', res.aiDrawerOpen && res.aiBubbles >= 2,
-      `drawerOpen=${res.aiDrawerOpen}, bubbles=${res.aiBubbles}`);
+    report('7. AI & Plugins Summarize Streams Response & Clean Header', res.aiDrawerOpen && res.aiBubbles >= 2 && res.aiHeaderAligned,
+      `drawerOpen=${res.aiDrawerOpen}, bubbles=${res.aiBubbles}, headerAligned=${res.aiHeaderAligned}`);
 
     const passed = results.filter((r) => r.passed).length;
     console.log(`\nPASSED: ${passed}/${results.length}`);

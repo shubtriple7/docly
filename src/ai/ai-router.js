@@ -475,7 +475,26 @@ Do NOT fabricate citations. Use concise, clear explanations.`;
 
     // Model Selector
     const modelSelect = document.getElementById('ollama-model-select');
-    const renderModels = () => {
+    const renderModels = (status = null) => {
+      if (!modelSelect) return;
+      if (status && status.state === 'no_models') {
+        const emptyOpt = document.createElement('option');
+        emptyOpt.value = '';
+        emptyOpt.textContent = 'No models installed';
+        emptyOpt.disabled = true;
+        emptyOpt.selected = true;
+        modelSelect.replaceChildren(emptyOpt);
+        return;
+      }
+      if (status && status.state === 'not_running') {
+        const offlineOpt = document.createElement('option');
+        offlineOpt.value = '';
+        offlineOpt.textContent = 'Offline heuristic mode';
+        offlineOpt.disabled = true;
+        offlineOpt.selected = true;
+        modelSelect.replaceChildren(offlineOpt);
+        return;
+      }
       const options = this.availableModels.map((model) => {
         const option = document.createElement('option');
         option.value = model;
@@ -485,9 +504,11 @@ Do NOT fabricate citations. Use concise, clear explanations.`;
       });
       modelSelect.replaceChildren(...options);
     };
+    this._renderModels = renderModels;
     if (modelSelect) {
       renderModels();
       modelSelect.addEventListener('change', (e) => {
+        if (!e.target.value) return;
         this.activeModel = e.target.value;
         this.saveSettings();
       });
@@ -511,15 +532,17 @@ Do NOT fabricate citations. Use concise, clear explanations.`;
           confirmText: 'Download'
         });
         if (modelName && modelName.trim()) {
+          const chip = document.getElementById('ollama-status-chip');
           const statusText = document.getElementById('ollama-status-text');
           if (statusText) statusText.textContent = `Pulling ${modelName}...`;
           await this.pullModel(modelName.trim(), (p) => {
             if (statusText) statusText.textContent = `Pulling ${modelName}: ${p.status || 'in progress'}`;
           });
-          if (statusText) statusText.textContent = `Ollama: Ready (${modelName})`;
+          if (chip) chip.className = 'ollama-status-chip online';
+          if (statusText) statusText.textContent = `Ollama: Ready (${modelName.trim()})`;
           if (modelSelect) {
             renderModels();
-            modelSelect.value = modelName;
+            modelSelect.value = modelName.trim();
           }
         }
       };
@@ -635,18 +658,19 @@ Do NOT fabricate citations. Use concise, clear explanations.`;
     if (!chip || !text) return;
 
     const status = await this.checkOllamaStatus();
+    chip.style.background = '';
     if (status.state === 'connected') {
       chip.className = 'ollama-status-chip online';
-      chip.style.background = '#22c55e';
       text.textContent = `Ollama: Connected (${this.activeModel})`;
     } else if (status.state === 'no_models') {
       chip.className = 'ollama-status-chip warning';
-      chip.style.background = '#f59e0b';
       text.textContent = 'Ollama: Connected (No Models Installed)';
     } else {
       chip.className = 'ollama-status-chip offline';
-      chip.style.background = '#ef4444';
       text.textContent = 'Ollama: Not Running (Local Heuristic Mode)';
+    }
+    if (typeof this._renderModels === 'function') {
+      this._renderModels(status);
     }
   }
 }

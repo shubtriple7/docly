@@ -32,7 +32,15 @@
       "buildResources": "assets"
     },
     "files": [
-      "**/*",
+      "main.js",
+      "preload.js",
+      "index.html",
+      "styles.css",
+      "sample-pdf.js",
+      "exporter.js",
+      "src/**/*",
+      "vendor/**/*",
+      "KNOWN_ISSUES.md",
       {
         "from": "assets",
         "to": "assets"

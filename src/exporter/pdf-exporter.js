@@ -167,15 +167,16 @@ export class PdfExporter {
     }
 
     // 3. Fill and Flatten AcroForm Fields
-    if (activeDoc && activeDoc.formData) {
+    const formData = activeDoc?.formData || {};
+    if (Object.keys(formData).length || options.flattenForms === true) {
       try {
         const form = pdfDoc.getForm();
         if (form) {
           const fields = form.getFields();
           fields.forEach((field) => {
             const name = field.getName();
-            if (activeDoc.formData[name] !== undefined) {
-              const val = activeDoc.formData[name];
+            if (Object.hasOwn(formData, name)) {
+              const val = formData[name];
               const cName = field.constructor ? field.constructor.name : '';
               try {
                 if (cName.includes('PDFTextField') || typeof field.setText === 'function') {
@@ -210,7 +211,15 @@ export class PdfExporter {
               form.updateFieldAppearances();
             } catch {}
           }
-          form.flatten();
+          if (options.flattenForms === true) {
+            form.flatten({ updateFieldAppearances: false });
+            for (const page of pages) {
+              const annotations = page.node.Annots();
+              for (let index = (annotations?.size() || 0) - 1; index >= 0; index--) {
+                if (!pdfDoc.context.lookup(annotations.get(index))) annotations.remove(index);
+              }
+            }
+          }
         }
       } catch (formErr) {
         console.warn('Form flattening warning:', formErr);

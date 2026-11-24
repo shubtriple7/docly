@@ -173,7 +173,8 @@ app.whenReady().then(async () => {
         const exportedBytes = await window.docly.exporter.exportDocument(
           activeDoc.pdfBytes,
           activeDoc.edits || {},
-          'filled_form_export.pdf'
+          'filled_form_export.pdf',
+          { flattenForms: true }
         );
 
         return {

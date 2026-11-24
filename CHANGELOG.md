@@ -7,6 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-11-24 - Phase 5: Polish, Sessions, Fuzzy Command Palette, 4 Themes, Windows Packaging & Release Shipping
+### Added
+- Crash-Safe Sessions & Auto-Recovery (`src/core/session-manager.js`, `main.js`, `preload.js`):
+  - Periodic autosave loop (10s, 30s, 60s) writing session snapshots to `userData/session_journal.json`.
+  - Crash detection on startup with an interactive recovery prompt `#session-recovery-modal` displaying restorable tabs and modification states.
+  - Full restoration of open documents, active tabs, scroll offsets, zoom levels, and unsaved edits.
+  - Clean shutdown detection marking `crashed: false` on normal window close.
+- Universal Command Palette with Fuzzy Search (`src/ui/command-palette.js`):
+  - Fast keyboard modal (`Ctrl+K`) searching across 89+ registered commands, active document tabs, and application settings.
+  - Advanced fuzzy scoring algorithm supporting substring matches, acronym searches (e.g. `nd` for `New Document`), and sequential character matching.
+  - Keyboard navigation (Arrow Up/Down, Enter, Escape) and keyboard shortcut badge indicators.
+- 4 Full UI Themes & Accessible Focus Rings (`styles.css`, `src/ui/settings-dialog.js`):
+  - ONLYOFFICE Classic Light (`theme-onlyoffice`)
+  - Midnight Charcoal Dark (`theme-dark` / `theme-midnight`)
+  - Sepia Eye-Care Warm Paper (`theme-sepia`)
+  - High Contrast Accessibility (`theme-high-contrast` with WCAG AAA yellow-on-black)
+  - Accessible `:focus-visible` outline rings across all buttons, inputs, links, and tabs.
+- Preferences & Configuration Manager (`src/ui/settings-dialog.js`):
+  - Configurable autosave interval (10s, 30s, 60s, 300s, 0).
+  - Default font family selector (Arimo, Carlito, Tinos, Cousine, Inter).
+  - Local AI provider settings (Ollama endpoint and model selector).
+  - Roundtrip persistence to `userData/docly_settings.json` and `localStorage`.
+- Keyboard Shortcuts Reference Screen (`src/ui/shortcuts-modal.js`):
+  - Dedicated searchable modal triggered via `Ctrl+/` or `F1` or Help menu.
+  - Categorized tables: File & Window, Navigation & Zoom, Editing & Annotations, Study Mode & Local AI.
+- Diagnostic Local Crash Logger & About Screen (`src/ui/about-modal.js`, `main.js`):
+  - Unhandled exceptions and rejections automatically logged to `userData/logs/crash.log` with timestamp, process type, and stack trace.
+  - Version & About screen displaying version 1.0.0, Electron, Chromium, and Node runtime versions, license info, and 100% offline privacy certification.
+- Windows Packaging & Installer (`package.json`, `electron-builder`):
+  - NSIS installer: `dist/Docly-Setup-1.0.0.exe` (150 MB) with Desktop and Start Menu shortcuts, file associations for `.pdf`, `.docx`, `.xlsx`, `.pptx`, and clean uninstaller.
+  - Portable executable: `dist/Docly-Portable-1.0.0.exe` (129 MB) for zero-install execution.
+  - Bundled icons: `assets/docly_icon.ico` and `assets/docly_icon.png`.
+- Proposed Cloud Sync Architecture Specification:
+  - Detailed design in `/docs/cloud-sync.md` documenting Zero-Knowledge E2EE (Argon2id, AES-256-GCM), State-based CRDTs, WebSocket delta protocol, and self-hosted Docker Compose backend.
+- Final Deliverables:
+  - `docs/test-report.md` recording 100% PASS across 51 acceptance gates in all 8 phases.
+  - `README.md` rewritten with complete installation, usage, and architecture notes.
+  - `KNOWN_ISSUES.md` updated with honest edge cases and hardware constraints.
+
+
 ## [0.8.0] - 2026-11-24 - Phase 4: Local AI Layer (Ollama Only, Zero Cloud, Hybrid RAG, Strict Privacy)
 ### Added
 - Local Ollama Client (`src/ai/ollama-client.js`):

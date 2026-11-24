@@ -221,8 +221,9 @@
   --card-shadow:      0 2px 8px rgba(0, 0, 0, 0.08);
 }
 
-/* Dark Theme Variables */
-.theme-dark {
+/* Dark / Midnight Theme Variables */
+.theme-dark,
+.theme-midnight {
   --hub-bg:           #1e1f23;
   --hub-sidebar-bg:   #17181b;
   --titlebar-bg:      #222428;
@@ -233,6 +234,59 @@
   --statusbar-bg:     #222428;
   --text-dark:        #f0f2f5;
   --text-muted:       #9ba0ad;
+}
+
+/* Sepia Eye-Care Theme Variables */
+.theme-sepia {
+  --hub-bg:           #f4ecd8;
+  --hub-sidebar-bg:   #ebe2cc;
+  --titlebar-bg:      #eee4cd;
+  --ribbon-bg:        #f6efe0;
+  --ribbon-border:    #d3c7ad;
+  --stage-bg:         #e7dec6;
+  --sheet-bg:         #fbf6e9;
+  --statusbar-bg:     #ebe2cc;
+  --text-dark:        #433422;
+  --text-muted:       #7d6b55;
+  --accent-doc:       #8a5d3b;
+  --accent-sheet:     #4b733a;
+  --accent-pres:      #9c4930;
+  --accent-pdf:       #a83838;
+}
+
+/* High Contrast (WCAG AAA) Theme Variables */
+.theme-high-contrast {
+  --hub-bg:           #000000;
+  --hub-sidebar-bg:   #050505;
+  --titlebar-bg:      #000000;
+  --ribbon-bg:        #000000;
+  --ribbon-border:    #ffffff;
+  --stage-bg:         #000000;
+  --sheet-bg:         #050505;
+  --statusbar-bg:     #000000;
+  --text-dark:        #ffff00;
+  --text-muted:       #ffffff;
+  --accent-doc:       #ffff00;
+  --accent-sheet:     #00ff00;
+  --accent-pres:      #ff9900;
+  --accent-pdf:       #ff3366;
+}
+
+.theme-high-contrast button,
+.theme-high-contrast input,
+.theme-high-contrast select {
+  border-color: #ffffff !important;
+}
+
+/* ── Keyboard Navigation & Accessible Focus Rings ────────────────────────── */
+:focus-visible {
+  outline: 2px solid var(--accent-doc, #446995) !important;
+  outline-offset: 2px !important;
+}
+
+.theme-high-contrast :focus-visible {
+  outline: 3px solid #ffff00 !important;
+  outline-offset: 3px !important;
 }
 
 /* ── Reset & Base ────────────────────────────────────────────────────────── */

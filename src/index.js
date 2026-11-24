@@ -32,6 +32,9 @@ import { AnnotationManager } from './pdf-editor/annotation-manager.js';
 import { FormEngine } from './pdf-editor/form-engine.js';
 import { OcrEngine } from './pdf-editor/ocr-engine.js';
 import { SignatureManager } from './pdf-editor/signature-manager.js';
+import { SessionManager } from './core/session-manager.js';
+import { ShortcutsModal } from './ui/shortcuts-modal.js';
+import { AboutModal } from './ui/about-modal.js';
 
 export class DoclyApp {
   constructor() {
@@ -55,10 +58,13 @@ export class DoclyApp {
     this.studyTracker = new StudyTracker(this.store, this.eventBus, this.toasts);
     this.study.setPdfViewer(this.pdfViewer);
     this.ai = new AiRouter(this.eventBus);
-    this.palette = new CommandPalette(this.commands);
+    this.sessionManager = new SessionManager(this.store, this.eventBus, this.toasts, this.tabManager);
+    this.palette = new CommandPalette(this.commands, this.store, this.eventBus);
     this.ribbon = new RibbonBar(this.store, this.eventBus, this.commands);
     this.hub = new HubView(this.store, this.eventBus, this.tabManager);
-    this.settings = new SettingsDialog(this.store, this.eventBus);
+    this.settings = new SettingsDialog(this.store, this.eventBus, this.sessionManager);
+    this.shortcutsModal = new ShortcutsModal(this.eventBus);
+    this.aboutModal = new AboutModal(this.eventBus);
     this.docxEditor = new DocxEditor(this.store, this.eventBus, this.toasts);
     this.presentation = new PresentationEditor(this.store, this.eventBus, this.toasts);
     this.pageManager = new PdfPageManager(this.pdfViewer, this.store, this.eventBus, this.toasts);
@@ -98,6 +104,9 @@ export class DoclyApp {
     this.hub.init();
     this.settings.init();
     this.zoom.init();
+    this.shortcutsModal.init();
+    this.aboutModal.init();
+    this.sessionManager.init();
 
     // 2. Initialize Viewer Containers
     const pdfMount = document.getElementById('pdf-pages-mount');
@@ -1043,6 +1052,50 @@ export class DoclyApp {
         this.revisionPanel.showTagSettingsModal();
       }
     });
+
+    // ── PHASE 5: POLISH, SHORTCUTS, PREFERENCES & SESSION ──
+    this.commands.register('help.shortcuts', {
+      name: 'Keyboard Shortcuts Reference Screen',
+      category: 'Help',
+      shortcut: 'ctrl+/',
+      run: () => {
+        this.shortcutsModal.open();
+      }
+    });
+
+    this.commands.register('help.about', {
+      name: 'About Docly Desktop Editors',
+      category: 'Help',
+      run: () => {
+        this.aboutModal.open();
+      }
+    });
+
+    this.commands.register('settings.open', {
+      name: 'Open Application Preferences',
+      category: 'Settings',
+      shortcut: 'ctrl+,',
+      run: () => {
+        this.settings.open();
+      }
+    });
+
+    this.commands.register('file.restore-session', {
+      name: 'Restore Previous Session Tabs & Edits',
+      category: 'File',
+      run: async () => {
+        await this.sessionManager.checkCrashRecovery();
+      }
+    });
+
+    this.commands.register('view.command-palette', {
+      name: 'Open Command Palette (Fuzzy Search)',
+      category: 'View',
+      shortcut: 'ctrl+k',
+      run: () => {
+        this.palette.open();
+      }
+    });
   }
 
   downloadBlob(blob, filename) {
@@ -1231,6 +1284,36 @@ export class DoclyApp {
             break;
           case 'new-doc':
             this.commands.execute('file.new-doc');
+            break;
+          case 'save-doc':
+            this.commands.execute('file.save');
+            break;
+          case 'open-shortcuts':
+            this.shortcutsModal.open();
+            break;
+          case 'open-about':
+            this.aboutModal.open();
+            break;
+          case 'open-settings':
+            this.settings.open();
+            break;
+          case 'open-palette':
+            this.palette.open();
+            break;
+          case 'restore-session':
+            this.sessionManager.checkCrashRecovery();
+            break;
+          case 'zoom-in':
+            this.commands.execute('view.zoom-in');
+            break;
+          case 'zoom-out':
+            this.commands.execute('view.zoom-out');
+            break;
+          case 'zoom-reset':
+            this.commands.execute('view.zoom-fit');
+            break;
+          case 'toggle-thumbs':
+            this.thumbnails.toggle();
             break;
           default:
             console.log('Renderer received native action:', action);

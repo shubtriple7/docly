@@ -1,6 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
-contextBridge.exposeInMainWorld('electronAPI', {
+const api = {
   isElectron: true,
   openFileDialog: () => ipcRenderer.invoke('dialog:open-document'),
   saveFileDialog: (defaultName) => ipcRenderer.invoke('dialog:save-document', defaultName),
@@ -13,6 +13,20 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getEmbeddings: (fingerprint) => ipcRenderer.invoke('store:get-embeddings', fingerprint),
   saveEmbeddings: (fingerprint, data) => ipcRenderer.invoke('store:save-embeddings', { fingerprint, data }),
   startOllamaService: () => ipcRenderer.invoke('ollama:start-service'),
+  saveSession: (data) => ipcRenderer.invoke('session:save', data),
+  getSession: () => ipcRenderer.invoke('session:get'),
+  clearSession: () => ipcRenderer.invoke('session:clear'),
+  getSettings: () => ipcRenderer.invoke('store:get-settings'),
+  saveSettings: (settings) => ipcRenderer.invoke('store:save-settings', settings),
+  logCrash: (entry) => ipcRenderer.invoke('log:crash', entry),
+  getCrashLogs: () => ipcRenderer.invoke('log:get-crashes'),
+  getAppInfo: () => ipcRenderer.invoke('system:get-app-info'),
   onFileOpened: (callback) => ipcRenderer.on('app:open-file', (event, data) => callback(data)),
   onTriggerAction: (callback) => ipcRenderer.on('app:trigger-action', (event, action) => callback(action))
-});
+};
+
+if (process.contextIsolated && contextBridge) {
+  contextBridge.exposeInMainWorld('electronAPI', api);
+} else {
+  window.electronAPI = api;
+}

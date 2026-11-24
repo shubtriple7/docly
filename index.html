@@ -918,7 +918,49 @@
               <option value="theme-onlyoffice" selected>ONLYOFFICE Classic Light</option>
               <option value="theme-dark">Midnight Charcoal Dark</option>
               <option value="theme-sepia">Sepia Eye-Care</option>
+              <option value="theme-high-contrast">High Contrast (WCAG AAA)</option>
             </select>
+          </div>
+          <div class="setting-item">
+            <div>
+              <label>Autosave Interval</label>
+              <p>Crash-safe periodic session snapshot interval.</p>
+            </div>
+            <select id="pref-autosave-interval" class="ribbon-select">
+              <option value="10">10 Seconds</option>
+              <option value="30" selected>30 Seconds (Default)</option>
+              <option value="60">1 Minute</option>
+              <option value="300">5 Minutes</option>
+              <option value="0">Disabled</option>
+            </select>
+          </div>
+          <div class="setting-item">
+            <div>
+              <label>Default Editing Font</label>
+              <p>Bundled font family for text engine and fallback metrics.</p>
+            </div>
+            <select id="pref-default-font" class="ribbon-select">
+              <option value="Arimo" selected>Arimo (Arial Compatible)</option>
+              <option value="Carlito">Carlito (Calibri Compatible)</option>
+              <option value="Tinos">Tinos (Times Compatible)</option>
+              <option value="Cousine">Cousine (Courier Monospace)</option>
+              <option value="Inter">Inter (Modern Sans)</option>
+            </select>
+          </div>
+          <div class="setting-item">
+            <div>
+              <label>Local AI Provider (Ollama)</label>
+              <p>Strictly offline inference endpoint and model.</p>
+            </div>
+            <div style="display: flex; gap: 8px; align-items: center;">
+              <input type="text" id="pref-ai-endpoint" value="http://127.0.0.1:11434" style="height: 28px; padding: 0 8px; font-size: 12px; border: 1px solid var(--ribbon-border); border-radius: 3px; background: var(--sheet-bg); color: var(--text-dark);">
+              <select id="pref-ai-model-select" class="ribbon-select">
+                <option value="llama3.2">llama3.2</option>
+                <option value="mistral">mistral</option>
+                <option value="qwen2.5">qwen2.5</option>
+                <option value="deepseek-r1">deepseek-r1</option>
+              </select>
+            </div>
           </div>
           <div class="setting-item">
             <div>
@@ -938,6 +980,60 @@
             </div>
             <input type="checkbox" id="pref-autosave" checked>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── KEYBOARD SHORTCUTS REFERENCE MODAL ── -->
+    <div id="keyboard-shortcuts-modal" class="docly-modal-overlay" style="position: fixed; inset: 0; background: rgba(0,0,0,0.65); backdrop-filter: blur(4px); z-index: 10001; display: none; align-items: center; justify-content: center;">
+      <div class="docly-modal-card" style="width: 680px; max-height: 80vh; background: var(--sheet-bg, #23252a); border: 1px solid var(--ribbon-border, rgba(255,255,255,0.15)); border-radius: 8px; box-shadow: 0 20px 50px rgba(0,0,0,0.6); color: var(--text-dark, #fff); overflow: hidden; display: flex; flex-direction: column;">
+        <div style="padding: 16px 20px; border-bottom: 1px solid var(--ribbon-border, rgba(255,255,255,0.1)); display: flex; align-items: center; justify-content: space-between;">
+          <div style="display: flex; align-items: center; gap: 10px;">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color: var(--accent-doc);"><rect x="2" y="4" width="20" height="16" rx="2"/><line x1="6" y1="8" x2="6" y2="8"/><line x1="10" y1="8" x2="10" y2="8"/><line x1="14" y1="8" x2="14" y2="8"/><line x1="18" y1="8" x2="18" y2="8"/><line x1="6" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="18" y2="12"/><line x1="8" y1="16" x2="16" y2="16"/></svg>
+            <h3 style="font-size: 16px; font-weight: 600; margin: 0;">Keyboard Shortcuts Reference</h3>
+          </div>
+          <button id="shortcuts-modal-close" style="background: none; border: none; color: #888; font-size: 20px; cursor: pointer;">&times;</button>
+        </div>
+        <div style="padding: 12px 20px; border-bottom: 1px solid var(--ribbon-border, rgba(255,255,255,0.08));">
+          <input type="text" id="shortcuts-search-input" placeholder="Search shortcuts..." style="width: 100%; height: 32px; padding: 0 10px; font-size: 13px; border: 1px solid var(--ribbon-border); border-radius: 4px; background: var(--stage-bg); color: var(--text-dark); outline: none;">
+        </div>
+        <div id="shortcuts-table-container" style="flex: 1; overflow-y: auto; padding: 16px 20px;">
+          <!-- Shortcuts content dynamically rendered -->
+        </div>
+        <div style="padding: 10px 20px; background: rgba(0,0,0,0.15); border-top: 1px solid var(--ribbon-border, rgba(255,255,255,0.08)); display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: var(--text-muted, #888);">
+          <span>Press <kbd style="background: rgba(255,255,255,0.1); padding: 1px 4px; border-radius: 3px;">ESC</kbd> to close</span>
+          <span>Tip: Press <kbd style="background: rgba(255,255,255,0.1); padding: 1px 4px; border-radius: 3px;">Ctrl+K</kbd> to open Command Palette</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── ABOUT DOCLY MODAL ── -->
+    <div id="about-docly-modal" class="docly-modal-overlay" style="position: fixed; inset: 0; background: rgba(0,0,0,0.65); backdrop-filter: blur(4px); z-index: 10001; display: none; align-items: center; justify-content: center;">
+      <div class="docly-modal-card" style="width: 480px; background: var(--sheet-bg, #23252a); border: 1px solid var(--ribbon-border, rgba(255,255,255,0.15)); border-radius: 8px; box-shadow: 0 20px 50px rgba(0,0,0,0.6); color: var(--text-dark, #fff); overflow: hidden; display: flex; flex-direction: column;">
+        <div style="padding: 20px 24px; border-bottom: 1px solid var(--ribbon-border, rgba(255,255,255,0.1)); display: flex; align-items: center; justify-content: space-between;">
+          <div style="display: flex; align-items: center; gap: 12px;">
+            <img src="./assets/docly_icon.png" width="28" height="28" alt="Docly" style="border-radius: 4px;">
+            <div>
+              <h3 style="font-size: 16px; font-weight: 600; margin: 0;">Docly Desktop Editors</h3>
+              <span style="font-size: 11px; color: var(--text-muted, #888);">Version 1.0.0 (Release Build)</span>
+            </div>
+          </div>
+          <button id="about-modal-close" style="background: none; border: none; color: #888; font-size: 20px; cursor: pointer;">&times;</button>
+        </div>
+        <div style="padding: 20px 24px; font-size: 13px; line-height: 1.6;">
+          <p style="margin-bottom: 12px; color: var(--text-muted, #aaa);">
+            ONLYOFFICE-grade desktop editor suite for Documents, Spreadsheets, Presentations, and PDFs with pixel-identical in-place text editing and local AI.
+          </p>
+          <div style="background: rgba(0,0,0,0.2); border: 1px solid var(--ribbon-border, rgba(255,255,255,0.08)); border-radius: 6px; padding: 12px; font-size: 12px;">
+            <div style="display: flex; justify-content: space-between; margin-bottom: 4px;"><span style="color: var(--text-muted);">Electron:</span><span id="about-electron-ver">45.4.1</span></div>
+            <div style="display: flex; justify-content: space-between; margin-bottom: 4px;"><span style="color: var(--text-muted);">Chromium:</span><span id="about-chrome-ver">128.0</span></div>
+            <div style="display: flex; justify-content: space-between; margin-bottom: 4px;"><span style="color: var(--text-muted);">Node.js:</span><span id="about-node-ver">24.16.0</span></div>
+            <div style="display: flex; justify-content: space-between; margin-bottom: 4px;"><span style="color: var(--text-muted);">Privacy Bar:</span><span style="color: #4caf50; font-weight: 600;">100% Offline / Zero Cloud</span></div>
+            <div style="display: flex; justify-content: space-between;"><span style="color: var(--text-muted);">License:</span><span>MIT License</span></div>
+          </div>
+        </div>
+        <div style="padding: 12px 24px; background: rgba(0,0,0,0.15); border-top: 1px solid var(--ribbon-border, rgba(255,255,255,0.08)); display: flex; justify-content: flex-end;">
+          <button id="about-modal-ok" style="padding: 6px 18px; border-radius: 4px; font-size: 12px; font-weight: 600; background: var(--accent-doc, #446995); border: none; color: #fff; cursor: pointer;">OK</button>
         </div>
       </div>
     </div>

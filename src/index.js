@@ -1158,6 +1158,62 @@ export class DoclyApp {
       this.settings.open();
     });
 
+    // ── HUB & FILE OPENING HANDLERS ──
+    document.getElementById('hub-open-file-btn')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      this.openFileDialogPrompt();
+    });
+
+    document.getElementById('hub-browse-computer-btn')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      this.openFileDialogPrompt();
+    });
+
+    document.getElementById('btn-file-tab-open')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      document.getElementById('file-menu-overlay')?.classList.remove('open');
+      this.openFileDialogPrompt();
+    });
+
+    // Hidden File Input Change Handler (Handles File Browser / Native Picker Selection)
+    const hiddenFileInput = document.getElementById('hidden-file-input');
+    if (hiddenFileInput) {
+      hiddenFileInput.addEventListener('change', async (e) => {
+        const files = e.target.files;
+        if (files && files.length > 0) {
+          await this.openFileFromDisk(files[0]);
+        }
+        hiddenFileInput.value = '';
+      });
+    }
+
+    // Global Window Drag and Drop Handlers
+    window.addEventListener('dragover', (e) => {
+      e.preventDefault();
+    });
+    window.addEventListener('drop', (e) => {
+      e.preventDefault();
+      const files = e.dataTransfer && e.dataTransfer.files;
+      if (files && files.length > 0) {
+        this.openFileFromDisk(files[0]);
+      }
+    });
+
+    // Native IPC Trigger for Opened Files (Windows "Open with...", Double-Click, CLI arg)
+    if (window.electronAPI && typeof window.electronAPI.onFileOpened === 'function') {
+      window.electronAPI.onFileOpened(async (data) => {
+        if (data && data.bytes) {
+          const uint8 = new Uint8Array(data.bytes);
+          await this.openFileFromBytes(data.fileName, uint8, null, data.filePath);
+        }
+      });
+    }
+
+    // Bus event for open prompt
+    this.eventBus.on('file:open-prompt', () => {
+      this.openFileDialogPrompt();
+    });
+
     // Navigation icon buttons in left strip
     document.querySelectorAll('.nav-icon-btn[data-drawer]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1359,18 +1415,28 @@ export class DoclyApp {
       if (
         fileInfo.path &&
         window.electronAPI &&
-        typeof window.electronAPI.readFile === 'function'
+        typeof window.electronAPI.readFileBytes === 'function'
       ) {
         try {
-          const res = await window.electronAPI.readFile(fileInfo.path);
+          const res = await window.electronAPI.readFileBytes(fileInfo.path);
           if (res && res.bytes) {
-            await this.openFileFromBytes(fileInfo.name, new Uint8Array(res.bytes));
+            await this.openFileFromBytes(fileInfo.name, new Uint8Array(res.bytes), null, fileInfo.path);
             return;
           }
-        } catch {
-          // ignore
+        } catch (err) {
+          console.warn('Could not read recent file:', err);
         }
       }
+
+      // If Computer Networks sample PDF and file not found on disk, generate sample in memory
+      if (fileInfo.name && fileInfo.name.includes('Computer_Networks') && typeof window.generateSamplePdf === 'function') {
+        try {
+          const bytes = await window.generateSamplePdf();
+          await this.openFileFromBytes(fileInfo.name, bytes, null, fileInfo.path);
+          return;
+        } catch {}
+      }
+
       this.tabManager.createDocument(fileInfo.type, fileInfo.name);
       this.showEditor();
     });
@@ -1448,8 +1514,11 @@ export class DoclyApp {
         const res = await window.electronAPI.openFileDialog();
         if (res && res.bytes) {
           const uint8 = new Uint8Array(res.bytes);
-          await this.openFileFromBytes(res.fileName, uint8);
+          await this.openFileFromBytes(res.fileName, uint8, null, res.filePath);
           return;
+        }
+        if (res === null) {
+          return; // user canceled dialog
         }
       } catch (err) {
         console.error('Electron open dialog failed:', err);
@@ -1465,11 +1534,13 @@ export class DoclyApp {
     }
   }
 
-  async openFileFromBytes(name, bytes, password = null) {
+  async openFileFromBytes(name, bytes, password = null, filePath = null) {
     const ext = name.split('.').pop().toLowerCase();
     const doc = this.tabManager.createDocument(ext, name);
+    doc.filePath = filePath || null;
     // Keep an untouched copy for pdf-lib export (PDF.js worker detaches transferred ArrayBuffers)
     doc.pdfBytes = bytes.slice(0);
+    doc.pdfData = bytes.slice(0);
 
     this.showEditor();
 
@@ -1497,7 +1568,7 @@ export class DoclyApp {
         console.error('PDF render failed:', err);
         this.toasts.show(`Failed to load PDF: ${err.message}`, 'error');
       }
-    } else if (ext === 'xlsx') {
+    } else if (ext === 'xlsx' || ext === 'csv') {
       this.toasts.show(`Loaded spreadsheet ${name}`, 'success');
     } else if (ext === 'pptx') {
       this.toasts.show(`Loaded presentation ${name}`, 'success');
@@ -1512,10 +1583,32 @@ export class DoclyApp {
   }
 
   async openFileFromDisk(file) {
+    if (!file) return;
     try {
-      const buf = await file.arrayBuffer();
-      const uint8 = new Uint8Array(buf);
-      await this.openFileFromBytes(file.name, uint8);
+      let uint8 = null;
+      const filePath = file.path || null;
+
+      // In Electron, attempt reading directly from filesystem if file.path is available
+      if (filePath && window.electronAPI && typeof window.electronAPI.readFileBytes === 'function') {
+        try {
+          const res = await window.electronAPI.readFileBytes(filePath);
+          if (res && res.bytes) {
+            uint8 = new Uint8Array(res.bytes);
+          }
+        } catch {}
+      }
+
+      // Standard HTML5 File API arrayBuffer fallback
+      if (!uint8 && typeof file.arrayBuffer === 'function') {
+        const buf = await file.arrayBuffer();
+        uint8 = new Uint8Array(buf);
+      }
+
+      if (!uint8) {
+        throw new Error('Unable to read dropped or selected file content');
+      }
+
+      await this.openFileFromBytes(file.name, uint8, null, filePath);
     } catch (err) {
       console.error('Error reading disk file:', err);
       this.toasts.show(`Failed to open file: ${err.message}`, 'error');

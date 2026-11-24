@@ -53,6 +53,13 @@ export class PdfExporter {
 
     const { PDFDocument, StandardFonts, degrees } = PDFLib;
     const pdfDoc = await PDFDocument.load(pdfBytes);
+    const signatureValue = PDFLib.PDFName.of('V');
+    const signed = pdfDoc.getForm().getFields().some((field) =>
+      field instanceof PDFLib.PDFSignature && field.acroField.dict.has(signatureValue)
+    ) || pdfDoc.catalog.has(PDFLib.PDFName.of('Perms'));
+    if (signed && !window.confirm('Saving a new copy will invalidate existing digital signatures. Continue?')) {
+      return null;
+    }
 
     // Register fontkit for custom font embedding
     if (typeof window !== 'undefined' && window.fontkit) {

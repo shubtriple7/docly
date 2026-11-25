@@ -15,3 +15,5 @@
 - Use Electron's real crash journal and a renderer process launched with a temporary repository-local profile. The crash test terminates only the Electron process it started after checking that the expected edit reached disk.
 - The 200-page release probe uses a 3-second first-canvas ceiling for its generated text fixture. It also reports sampled memory and frame intervals. The hub keyboard sample excludes the BODY traversal boundary from the element focus-visible assertion.
 - The overnight changes added no production dependencies or visual assets.
+
+- When the workspace drive filled, preserve test logs and the final unpacked build. The execution policy blocked recursive cleanup. Reclaimed space by removing only individually selected binaries from superseded builds and browser cache files from completed runs. The affected suite attempts are excluded from the clean release count.

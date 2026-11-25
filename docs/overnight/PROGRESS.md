@@ -51,3 +51,9 @@ Keep test profiles, generated fixtures and logs under the ignored `dist/overnigh
 | Read-only and long Unicode verification | 4998ea9 | A generated read-only original was preserved and a Unicode destination over 260 characters accepted the exact replacement bytes. |
 
 Independent Windows picker, ribbon, command contract, and defensive security checks passed 8/8 suites in dist/overnight/independent-release.log. The button contract measures registered handlers and sampled effects. It is narrower than a real pass over every ribbon control.
+
+## Release reruns
+
+- All eight mutations missed by the original contract now trip a targeted assertion. The six formatting, sort, shape and text-box mutations failed the contract. Disabling Save failed DATA-01. Disabling the unavailable Word export command also failed DATA-02 because its warning disappeared. The unmodified contract and DATA-01/DATA-02 passed.
+- The standalone Electron network probe checked six production request-policy decisions and five CSP expectations without attempting an external connection.
+- The first final suite batch encountered ENOSPC. The recovery batch used space reclaimed from superseded generated builds and completed test caches. The final unpacked Windows build passed REL-04 for 27 runtime assets and REL-07 for archive exclusions. Lint passed with zero warnings.

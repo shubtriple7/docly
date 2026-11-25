@@ -243,7 +243,10 @@ export class DoclyApp {
       name: 'Open File...',
       category: 'File',
       shortcut: 'ctrl+o',
-      run: () => this.openFileDialogPrompt()
+      run: () => {
+        document.getElementById('file-menu-overlay')?.classList.add('hidden');
+        return this.openFileDialogPrompt();
+      }
     });
 
     this.commands.register('file.save', {
@@ -1453,11 +1456,7 @@ export class DoclyApp {
       this.openFileDialogPrompt();
     });
 
-    document.getElementById('btn-file-tab-open')?.addEventListener('click', (e) => {
-      e.preventDefault();
-      document.getElementById('file-menu-overlay')?.classList.add('hidden');
-      this.openFileDialogPrompt();
-    });
+    this.commands.bindButton('btn-file-tab-open', 'file.open');
 
     // Hidden File Input Change Handler (Handles File Browser / Native Picker Selection)
     const hiddenFileInput = document.getElementById('hidden-file-input');

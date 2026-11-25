@@ -72,6 +72,7 @@ export class AnnotationManager {
     if (!doc) return;
     if (!doc.pdfAnnotations) doc.pdfAnnotations = [];
     doc.pdfAnnotations.push(annot);
+    doc.isModified = true;
     this.eventBus?.emit('doc:modified', doc);
   }
 
@@ -308,6 +309,11 @@ export class AnnotationManager {
     }
 
     const pageH = pageWrap.clientHeight;
+    for (const record of annots) {
+      if (record.type !== 'note') continue;
+      if ([...annotLayer.querySelectorAll('.annot-sticky-note')].some((note) => note.dataset.annotId === record.id)) continue;
+      this.renderStickyNote(annotLayer, doc, record, record.pdfX * scale, pageH - record.pdfY * scale - 70);
+    }
     strokes.forEach((stroke) => {
       if (annotLayer.querySelector(`[data-annot-id="${stroke.id}"]`)) return;
       const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -596,19 +602,33 @@ export class AnnotationManager {
 
   addStickyNote(text = 'Review note: check terminology.') {
     const target = this.getActivePageOverlay();
-    if (!target) return;
+    const doc = this.getActiveDocument();
+    if (!target || !doc) return;
 
     const scale = this.getScale();
     const left = 80;
     const top = 100;
-    const width = 200;
+    const record = {
+      id: globalThis.crypto.randomUUID(),
+      type: 'note',
+      text,
+      pageNum: target.pageNum,
+      pdfX: left / scale,
+      pdfY: (target.page.clientHeight - (top + 70)) / scale
+    };
+    this.recordDocAnnotation(record);
+    this.renderStickyNote(target.annotLayer, doc, record, left, top);
+    this.toasts?.show('Sticky note placed on page', 'info', 1500);
+  }
 
+  renderStickyNote(layer, doc, record, left, top) {
     const note = document.createElement('div');
+    note.dataset.annotId = record.id;
     note.className = 'annot-item annot-sticky-note';
     note.style.position = 'absolute';
     note.style.left = `${left}px`;
     note.style.top = `${top}px`;
-    note.style.width = `${width}px`;
+    note.style.width = `200px`;
     note.style.background = '#fff9c4';
     note.style.border = '1px solid #fbc02d';
     note.style.borderRadius = '4px';
@@ -623,32 +643,23 @@ export class AnnotationManager {
       <div contenteditable="true" style="padding: 8px; font-size: 12px; min-height: 40px; outline: none; color: #333;"></div>
     `;
 
-    const record = {
-      id: `note_${Date.now()}`,
-      type: 'note',
-      text,
-      pageNum: target.pageNum,
-      pdfX: left / scale,
-      pdfY: (target.page.clientHeight - (top + 70)) / scale
+    const changed = () => {
+      doc.isModified = true;
+      this.eventBus?.emit('doc:modified', doc);
     };
-    this.recordDocAnnotation(record);
-
     const editable = note.querySelector('[contenteditable]');
-    editable.textContent = text;
+    editable.textContent = record.text;
     editable.addEventListener('input', () => {
       record.text = editable.textContent;
+      changed();
     });
-
     note.querySelector('button').addEventListener('click', () => {
-      const doc = this.getActiveDocument();
-      if (doc && Array.isArray(doc.pdfAnnotations)) {
-        doc.pdfAnnotations = doc.pdfAnnotations.filter((a) => a.id !== record.id);
-      }
+      doc.pdfAnnotations = doc.pdfAnnotations.filter((item) => item.id !== record.id);
       note.remove();
+      changed();
     });
     this.makeDraggable(note, record);
-    target.annotLayer.appendChild(note);
-    if (this.toasts) this.toasts.show('Sticky note placed on page', 'info', 1500);
+    layer.appendChild(note);
   }
 
   // 6. STAMPS (Approved, Draft, Confidential, Rejected, Final)

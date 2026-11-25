@@ -9,6 +9,7 @@ const root = path.join(__dirname, '..', 'dist', 'test-artifacts');
 fs.mkdirSync(root, { recursive: true });
 const profile = fs.mkdtempSync(path.join(root, 'office-roundtrip-'));
 app.setPath('userData', profile);
+const external = process.env.DOCLY_EXTERNAL_OFFICE_DIR;
 let selected;
 let output;
 let saveFormats;
@@ -31,10 +32,10 @@ app.whenReady().then(async () => {
     return d.getActiveDocument()?.type ?? null;
   })()`);
   for (const format of formats) {
-    selected = path.join(profile, 'source.' + format);
-    output = path.join(profile, 'copy.' + format);
-    const bytes = makeOfficeFixture(format);
-    fs.writeFileSync(selected, bytes);
+    selected = path.join(external || profile, 'source.' + format);
+    output = path.join(external || profile, 'copy.' + format);
+    const bytes = external ? fs.readFileSync(selected) : makeOfficeFixture(format);
+    if (!external) fs.writeFileSync(selected, bytes);
     assert.equal(await open(), format, 'Native picker must open the Office package');
     const preview = await run("document.getElementById('office-preview')?.textContent || ''");
     assert.match(preview, /read.only/i);
@@ -45,7 +46,7 @@ app.whenReady().then(async () => {
     assert.equal(exportCard.disabled, true, 'Preview must disable exports that cannot read the package');
     assert.match(exportCard.reason, /read.only/i);
 
-    assert.match(preview, format === 'pptx' ? /1 slide/ : /Round trip content/);
+    assert.match(preview, format === 'pptx' ? /1 slide/ : external ? /External Office/ : /Round trip content/);
     await run("window.docly.commands.get('file.save').run()");
     assert.deepEqual(saveFormats, [format]);
     assert.deepEqual(fs.readFileSync(output), bytes);

@@ -2,7 +2,7 @@
 
 ## Document editing and recovery
 
-- Native DOCX, XLSX, PPTX and CSV import is unavailable. The Office-style editors can create in-memory documents. Word export is disabled. PDF is the supported native save format.
+- DOCX, XLSX and PPTX open in read-only previews and native Save preserves the original bytes. Imported Office editing, conversion, and CSV import are unavailable. The separate Office-style editors can create in-memory documents.
 - Encrypted PDFs can be opened when PDF.js supports the encryption scheme. The app blocks saving or exporting an encrypted source. Signed PDF editing shows a warning on open. A save that rewrites a signed PDF requires confirmation because it invalidates signatures. An unedited native Save copies the original bytes.
 - Standard AcroForm fields remain interactive by default. Dynamic XFA, uncommon form appearances, complex RTL and vertical text editing, and malformed font encodings still need representative document tests.
 - The session journal includes a bounded snapshot for pathless PDFs. Documents beyond that budget require an accessible original. Text edits and unsaved AcroForm values have journal coverage. Recovery of other unsaved objects, network shares, disk-full conditions and concurrent app instances has limited verification.

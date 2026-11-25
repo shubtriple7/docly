@@ -6,7 +6,7 @@ Branch `overnight/2026-11-26`. Rollback tag `pre-overnight` points to `183127d`.
 | --- | --- | --- |
 | P0 Audit fixes, mutation tests and native path handling | done | P0 fixes and evidence are recorded below. 43/43 on the first verification pass. |
 | P1 Atomic saves, crash recovery, format support and soak | in progress | Preserve the existing PDF regressions. Verify full session recovery and sustained workload separately. |
-| P2 Feature and contract completeness | todo | Current ribbon suite is included in the baseline. No additional feature work started. |
+| P2 Feature and contract completeness | in progress | Began by disabling unsupported exports in read-only Office tabs. Contract and PDF ribbon suites passed. |
 | P3 Local AI polish and privacy | todo | Existing loopback tests are part of the baseline. |
 | P4 Original Docly pet | todo | Starts after P3. |
 | P5 Visual design and accessibility | todo | Starts after P4. |
@@ -64,3 +64,16 @@ Independent Windows picker, ribbon, command contract, and defensive security che
 - The three exact full runs after ae725fd finished 53/53, 53/53 and 53/53. Final package verification passed REL-04 and REL-07. The repeated 200-page probe measured 199 ms first canvas, 16.7 ms p95 frame interval, 224,832 KiB peak renderer and 320,744 KiB peak GPU. No canvases remained after closing the tab. The final independent network and hub probes passed.
 
 - The repeat soak completed 1,800,010 ms, 388 cycles and 39 chat responses. Renderer working set ranged from 161,152 to 171,844 KiB and ended at 166,972 KiB. Peak GPU was 345,328 KiB. DOM count stayed at 1,849, JavaScript heap samples were 10.0 to 13.4 MB, and every closed-tab canvas sample was zero. The repeat started before ae725fd and did not use native Save.
+
+## Native Office continuation
+
+| Finding | Commit | Red and green |
+| --- | --- | --- |
+| DOCX Open and Save | a0fff56 | Native Open returned null. The compressed fixture now opens, previews text, saves byte-exactly, and reopens. |
+| XLSX Open and Save | 38ab2e3 | Native Open returned null. The preview now lists sheet names and the native copy matches byte for byte. |
+| PPTX Open and Save | 0a592de | Native Open returned null. The preview now shows the slide count and the unchanged native copy reopens. |
+| Native Office session recovery | 2e6864a | Recovery returned an empty editable DOCX tab. Native packages now reopen read-only in all three formats. The existing PDF crash test timed out once and passed on retry. |
+| Unsupported export controls (P2) | 99f70d4 | The text export card was enabled in native Office previews. It is now disabled with a read-only reason and native Save remains enabled. |
+
+- d8bda8c verifies raw-deflate package entries. 6ea2670 injects ENOSPC at replacement and confirms the existing file survives, the temporary file is removed, and the error says what to try. A real full-volume save and recovery of every unsaved edit type are still unverified.
+- The P2 contract suite passed 8/8 and the PDF ribbon suite 7/7. The contract inventory still lists eight controls without a command registration and is narrower than an exhaustive effect audit.

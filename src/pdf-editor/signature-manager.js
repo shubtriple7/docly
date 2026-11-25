@@ -426,32 +426,22 @@ export class SignatureManager {
   }
 
   bindInteractiveHandles(wrap, pageWrap, doc, sigItem) {
-    let isMoving = false;
-    let isResizing = false;
-    let startX = 0;
-    let startY = 0;
-    let startLeft = 0;
-    let startTop = 0;
-    let startW = 0;
-    let startH = 0;
-    let activeHandle = null;
-
     wrap.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
       const handle = e.target.dataset.handle;
-      if (handle === 'rot') {
-      } else if (handle) {
-        isResizing = true;
-        activeHandle = handle;
-      } else {
-        isMoving = true;
-      }
-
-      startX = e.clientX;
-      startY = e.clientY;
-      startLeft = parseFloat(wrap.style.left) || 0;
-      startTop = parseFloat(wrap.style.top) || 0;
-      startW = parseFloat(wrap.style.width) || 100;
-      startH = parseFloat(wrap.style.height) || 50;
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const startLeft = parseFloat(wrap.style.left) || 0;
+      const startTop = parseFloat(wrap.style.top) || 0;
+      const startW = parseFloat(wrap.style.width) || 100;
+      const startH = parseFloat(wrap.style.height) || 50;
+      const bounds = wrap.getBoundingClientRect();
+      const centerX = bounds.left + bounds.width / 2;
+      const centerY = bounds.top + bounds.height / 2;
+      const angleAt = (x, y) => Math.atan2(y - centerY, x - centerX) * 180 / Math.PI;
+      const startAngle = angleAt(startX, startY);
+      const startRotation = sigItem.rotationDeg || 0;
+      let rotation = startRotation;
 
       e.stopPropagation();
       e.preventDefault();
@@ -460,24 +450,28 @@ export class SignatureManager {
         const dx = moveEv.clientX - startX;
         const dy = moveEv.clientY - startY;
 
-        if (isMoving) {
+        if (handle === 'rot') {
+          const angle = startRotation + angleAt(moveEv.clientX, moveEv.clientY) - startAngle;
+          rotation = Math.round(((angle % 360 + 360) % 360) * 100) / 100 % 360;
+          wrap.style.transform = `rotate(${rotation}deg)`;
+        } else if (!handle) {
           wrap.style.left = `${Math.max(0, startLeft + dx)}px`;
           wrap.style.top = `${Math.max(0, startTop + dy)}px`;
-        } else if (isResizing) {
-          if (activeHandle === 'br') {
+        } else {
+          if (handle === 'br') {
             wrap.style.width = `${Math.max(40, startW + dx)}px`;
             wrap.style.height = `${Math.max(20, startH + dy)}px`;
-          } else if (activeHandle === 'bl') {
+          } else if (handle === 'bl') {
             const newW = Math.max(40, startW - dx);
             wrap.style.width = `${newW}px`;
             wrap.style.left = `${startLeft + (startW - newW)}px`;
             wrap.style.height = `${Math.max(20, startH + dy)}px`;
-          } else if (activeHandle === 'tr') {
+          } else if (handle === 'tr') {
             const newH = Math.max(20, startH - dy);
             wrap.style.height = `${newH}px`;
             wrap.style.top = `${startTop + (startH - newH)}px`;
             wrap.style.width = `${Math.max(40, startW + dx)}px`;
-          } else if (activeHandle === 'tl') {
+          } else if (handle === 'tl') {
             const newW = Math.max(40, startW - dx);
             const newH = Math.max(20, startH - dy);
             wrap.style.width = `${newW}px`;
@@ -491,8 +485,7 @@ export class SignatureManager {
       const onMouseUp = () => {
         window.removeEventListener('mousemove', onMouseMove);
         window.removeEventListener('mouseup', onMouseUp);
-        isMoving = false;
-        isResizing = false;
+        sigItem.rotationDeg = rotation;
 
         sigItem.x = parseFloat(wrap.style.left);
         sigItem.y = parseFloat(wrap.style.top);

@@ -1830,6 +1830,7 @@ export class DoclyApp {
     doc.filePath = filePath || null;
     doc.edits = edits || {};
     if (formData) doc.formData = Object.assign(Object.create(null), formData);
+    if (markup.signatures) doc.signatures = markup.signatures;
     if (Array.isArray(markup.inkStrokes)) doc.inkStrokes = markup.inkStrokes;
     if (Array.isArray(markup.pdfAnnotations)) doc.pdfAnnotations = markup.pdfAnnotations;
     // Keep an untouched copy for pdf-lib export (PDF.js worker detaches transferred ArrayBuffers)

@@ -158,6 +158,7 @@ export class SessionManager {
         isModified: Boolean(doc.isModified),
         edits: doc.edits || {},
         pdfAnnotations: doc.type === 'pdf' ? (doc.pdfAnnotations || []).filter((item) => item.type === 'note') : null,
+        signatures: doc.type === 'pdf' ? doc.signatures || {} : null,
         inkStrokes: doc.type === 'pdf' ? doc.inkStrokes || [] : null,
         formData: doc.type === 'pdf' ? doc.formData || {} : null,
         content: doc.type !== 'pdf' ? (doc.content || '') : null

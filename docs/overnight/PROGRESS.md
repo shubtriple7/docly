@@ -23,8 +23,8 @@ Keep test profiles, generated fixtures and logs under the ignored `dist/overnigh
 - `722ba6e` limits PDF annotation links to HTTP(S). The test observed two unsupported annotations before the fix and only the permitted URL in both the editor and emitted PDF afterward.
 - `8a4a329` makes a failed model pull report failure. The 503 fixture previously changed the installed list and selected model. The regression now verifies both stay intact and that no success progress is reported.
 - `574fd8f` keeps encrypted source bytes encrypted. The real encrypted fixture previously opened and exported decrypted bytes. The revised gate observes wrong-password feedback, a readable page with the right password, retained encryption, and an explicit export block.
-- `dist/overnight/p0-release-1.log` reports 43/43 suites passing, including the Unicode file picker, recent-file byte reload, the production file URL boundary, and the native filesystem selection-grant test. The remaining repeats are running. Lint passed, and the unpacked Windows archive passed both release content regressions.
-- The baseline soak was stopped after the renderer working set moved from 171,212 KiB to 1,199,956 KiB after 105 cycles. Every sampled tab count was zero. The sample showed stable JavaScript heap readings and substantial process growth, so the next step is to test and fix PDF worker teardown before repeating the sustained workload.
+- `dist/overnight/p0-release-1.log` reports 43/43 suites passing, including the Unicode file picker, recent-file byte reload, the production file URL boundary, and the native filesystem selection-grant test. Subsequent runs are recorded below. Lint passed, and the unpacked Windows archive passed both release content regressions.
+- The baseline soak was stopped after the renderer working set moved from 171,212 KiB to 1,330,656 KiB after 118 cycles. Every sampled tab count was zero. The sample showed stable JavaScript heap readings and substantial process growth, so the next step is to test and fix PDF worker teardown before repeating the sustained workload.
 
 ## P1 checkpoints
 
@@ -40,7 +40,7 @@ Keep test profiles, generated fixtures and logs under the ignored `dist/overnigh
 | The recovery dialog interpreted document titles as markup | cda7013 | The text-display fixture rendered an emphasis tag before the fix. It now displays the complete literal title. |
 
 - P0 full logs record 43/43, 43/43 and 44/44. The third run includes the first P1 regression.
-- The baseline soak ended after 118 cycles and about 544 seconds at 1,330,656 KiB renderer working set. The post-fix soak is in progress. Use the final JSON line from dist/overnight/soak-after-fix.log to verify completion.
+- The baseline soak ended after 118 cycles and about 544 seconds at 1,330,656 KiB renderer working set. The first post-fix soak completed 1,800,008 ms, 387 cycles and 39 chat responses. Renderer working set ranged from 159,492 to 168,356 KiB. DOM count stayed at 1,849, heap samples were 10.0 to 13.4 MB, and every closed-tab canvas sample was zero. The repeat is recorded separately.
 - The standalone release probe measured 211 ms to the first canvas on a generated 200-page PDF, p95 frame interval 16.8 ms, peak renderer 221,864 KiB and peak GPU 379,220 KiB. Four canvases remained after the page-jump workload and zero after close. In the hub, Chromium reported nine named buttons and 12 keyboard Tab inputs sampled 11 distinct positions.
 - The support matrix records verified PDF behavior and unavailable native Office formats. P1 cannot be called complete without Office round trips, a complete interrupted-write matrix, and coverage for every type of unsaved edit.
 
@@ -57,3 +57,10 @@ Independent Windows picker, ribbon, command contract, and defensive security che
 - All eight mutations missed by the original contract now trip a targeted assertion. The six formatting, sort, shape and text-box mutations failed the contract. Disabling Save failed DATA-01. Disabling the unavailable Word export command also failed DATA-02 because its warning disappeared. The unmodified contract and DATA-01/DATA-02 passed.
 - The standalone Electron network probe checked six production request-policy decisions and five CSP expectations without attempting an external connection.
 - The first final suite batch encountered ENOSPC. The recovery batch used space reclaimed from superseded generated builds and completed test caches. The final unpacked Windows build passed REL-04 for 27 runtime assets and REL-07 for archive exclusions. Lint passed with zero warnings.
+
+- ae725fd constrained native PDF Save to the actual format. Before the change the dialog listed DOCX, XLSX, PDF, HTML and TXT, and a DOCX destination received PDF bytes. After the change it lists only PDF, rejects the unsupported extension, writes no file, and shows actionable feedback. The native grant and ordinary PDF save controls passed in the same 4/4 run.
+- The recovery batch completed three 52/52 runs. A fresh three-run batch covers 53 suites after ae725fd. The locked-file, path and form regressions are included.
+
+- The three exact full runs after ae725fd finished 53/53, 53/53 and 53/53. Final package verification passed REL-04 and REL-07. The repeated 200-page probe measured 199 ms first canvas, 16.7 ms p95 frame interval, 224,832 KiB peak renderer and 320,744 KiB peak GPU. No canvases remained after closing the tab. The final independent network and hub probes passed.
+
+- The repeat soak completed 1,800,010 ms, 388 cycles and 39 chat responses. Renderer working set ranged from 161,152 to 171,844 KiB and ended at 166,972 KiB. Peak GPU was 345,328 KiB. DOM count stayed at 1,849, JavaScript heap samples were 10.0 to 13.4 MB, and every closed-tab canvas sample was zero. The repeat started before ae725fd and did not use native Save.

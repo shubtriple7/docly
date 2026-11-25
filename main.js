@@ -343,7 +343,7 @@ async function openDocumentDialog(event) {
     title: 'Open Document in Docly',
     properties: ['openFile'],
     filters: [
-      { name: 'Supported Documents', extensions: ['pdf', 'txt', 'html', 'htm'] },
+      { name: 'Supported Documents', extensions: ['pdf', 'docx', 'txt', 'html', 'htm'] },
       { name: 'PDF Documents (*.pdf)', extensions: ['pdf'] },
       { name: 'All Files (*.*)', extensions: ['*'] }
     ]
@@ -362,10 +362,12 @@ ipcMain.handle('file:open-selected', (event, filePath) => {
 
 ipcMain.handle('dialog:save-document', async (event, defaultName) => {
   requireDocumentFrame(event);
+  const ext = path.extname(typeof defaultName === 'string' ? defaultName : '').slice(1).toLowerCase();
+  const format = ext === 'docx' ? ext : 'pdf';
   const res = await dialog.showSaveDialog(mainWindow, {
-    title: 'Save Edited PDF',
+    title: 'Save Document',
     defaultPath: defaultSaveName(defaultName, 'Edited_Document.pdf'),
-    filters: [{ name: 'PDF Documents', extensions: ['pdf'] }]
+    filters: [{ name: format.toUpperCase() + ' Documents', extensions: [format] }]
   });
   return authorizeSave(event, res);
 });

@@ -16,7 +16,7 @@ export class TabManager {
     this.renderTabs();
   }
 
-  createDocument(type = 'docx', title = null, initialContent = null) {
+  createDocument(type = 'docx', title = null, initialContent = null, properties = {}) {
     const id = this.nextDocId++;
     const defaultTitles = {
       docx: 'Document 1.docx',
@@ -36,7 +36,8 @@ export class TabManager {
       edits: {},
       pdfData: null,
       scrollPos: 0,
-      zoomLevel: 100
+      zoomLevel: 100,
+      ...properties
     };
 
     const docs = [...this.store.getState().documents, newDoc];

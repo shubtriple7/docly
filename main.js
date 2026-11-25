@@ -363,22 +363,6 @@ ipcMain.handle('file:open-selected', (event, filePath) => {
 ipcMain.handle('dialog:save-document', async (event, defaultName) => {
   requireDocumentFrame(event);
   const res = await dialog.showSaveDialog(mainWindow, {
-    title: 'Save Document As',
-    defaultPath: defaultSaveName(defaultName, 'Docly_Document.docx'),
-    filters: [
-      { name: 'Word Document (*.docx)', extensions: ['docx'] },
-      { name: 'Excel Spreadsheet (*.xlsx)', extensions: ['xlsx'] },
-      { name: 'PDF Document (*.pdf)', extensions: ['pdf'] },
-      { name: 'Web Page (*.html)', extensions: ['html'] },
-      { name: 'Plain Text (*.txt)', extensions: ['txt'] }
-    ]
-  });
-  return authorizeSave(event, res);
-});
-
-ipcMain.handle('dialog:save-pdf', async (event, defaultName) => {
-  requireDocumentFrame(event);
-  const res = await dialog.showSaveDialog(mainWindow, {
     title: 'Save Edited PDF',
     defaultPath: defaultSaveName(defaultName, 'Edited_Document.pdf'),
     filters: [{ name: 'PDF Documents', extensions: ['pdf'] }]

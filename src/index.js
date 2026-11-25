@@ -11,6 +11,7 @@ import { TabManager } from './core/tab-manager.js';
 import { ZoomController } from './viewer/zoom-controller.js';
 import { ThumbnailDrawer } from './viewer/thumbnail-drawer.js';
 import { PdfViewer } from './viewer/pdf-viewer.js';
+import { readOfficePreview } from './office/office-preview.js';
 import { TextEngine } from './pdf-editor/text-engine.js';
 import { PdfExporter, hasDigitalSignature } from './exporter/pdf-exporter.js';
 import { StudyManager } from './study/study-manager.js';
@@ -251,21 +252,26 @@ export class DoclyApp {
       shortcut: 'ctrl+s',
       run: async () => {
         const active = this.getActiveDocument();
-        if (!active || active.type !== 'pdf' || !active.pdfBytes) {
-          this.toasts.show('Save is available for open PDF documents.', 'warning');
+        if (!active || (!active.officeBytes && (active.type !== 'pdf' || !active.pdfBytes))) {
+          this.toasts.show('Open a supported file to use native Save.', 'warning');
           return;
         }
         try {
           const api = window.electronAPI;
           if (!api?.saveFileDialog || !api.saveFileBytes) {
+            if (active.officeBytes) {
+              this.downloadBlob(new Blob([active.officeBytes]), active.title);
+              return;
+            }
             const bytes = await this.exporter.exportPdf();
             if (bytes) this.toasts.show('PDF download started.', 'info');
             return;
           }
           const target = await api.saveFileDialog(active.title);
           if (!target || this.getActiveDocument() !== active) return;
-          if (!/\.pdf$/i.test(target)) throw new Error('Choose a filename with the .pdf extension');
-          const bytes = await this.exporter.exportPdf(null, { download: false, preserveOriginal: true });
+          const format = active.officeBytes ? active.type : 'pdf';
+          if (!target.toLowerCase().endsWith('.' + format)) throw new Error(`Choose a filename with the .${format} extension`);
+          const bytes = active.officeBytes || await this.exporter.exportPdf(null, { download: false, preserveOriginal: true });
           if (!bytes) return;
           const result = await api.saveFileBytes(target, bytes);
           if (!result.success) throw new Error(result.error || 'Could not write the PDF');
@@ -1719,14 +1725,18 @@ export class DoclyApp {
     if (sheetContainer) sheetContainer.classList.add('hidden');
     if (presContainer) presContainer.classList.add('hidden');
 
-    if (doc.type === 'pdf') {
+    const office = document.getElementById('office-preview');
+    const importedOffice = Boolean(doc.officeBytes);
+    office.classList.toggle('hidden', !importedOffice);
+    office.querySelector('pre').textContent = importedOffice ? doc.officePreview : '';
+    if (!importedOffice && doc.type === 'pdf') {
       if (pdfContainer) pdfContainer.classList.remove('hidden');
-    } else if (doc.type === 'xlsx') {
+    } else if (!importedOffice && doc.type === 'xlsx') {
       if (sheetContainer) sheetContainer.classList.remove('hidden');
-    } else if (doc.type === 'pptx') {
+    } else if (!importedOffice && doc.type === 'pptx') {
       if (presContainer) presContainer.classList.remove('hidden');
     } else {
-      if (docxContainer) docxContainer.classList.remove('hidden');
+      if (!importedOffice && docxContainer) docxContainer.classList.remove('hidden');
     }
 
     // Update Window and Document Titles
@@ -1799,6 +1809,19 @@ export class DoclyApp {
 
   async openFileFromBytes(name, bytes, password = null, filePath = null, edits = {}, formData = null) {
     const ext = name.split('.').pop().toLowerCase();
+    if (ext === 'docx') {
+      try {
+        const officePreview = await readOfficePreview(bytes, ext);
+        const doc = this.tabManager.createDocument(ext, name, null, {
+          officePreview, officeBytes: bytes.slice(), filePath
+        });
+        if (filePath) this.hub.recordRecent(doc);
+        return doc;
+      } catch {
+        this.toasts.show(`Cannot import ${name}. The Office package is invalid or unsupported.`, 'warning');
+        return null;
+      }
+    }
     if (!['pdf', 'txt', 'html', 'htm'].includes(ext)) {
       this.toasts.show(`Cannot import ${name}. Supported files are PDF, plain text, and HTML source.`, 'warning');
       return null;

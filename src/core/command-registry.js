@@ -63,6 +63,7 @@ export class CommandRegistry {
 
   isCommandEnabled(cmd, context = {}) {
     if (!cmd) return false;
+    if (context.activeDoc?.officeBytes && !['File', 'Help'].includes(cmd.category)) return false;
     if (
       context.activeDoc &&
       Array.isArray(cmd.supportedTypes) &&

@@ -68,13 +68,22 @@ export async function readOfficePreview(bytes, format) {
     return parsed;
   }
 
+  const mainParts = {
+    docx: ['word/document.xml', 'wordprocessingml.document', 'document'],
+    xlsx: ['xl/workbook.xml', 'spreadsheetml.sheet', 'workbook']
+  };
+  const [part, contentType, root] = mainParts[format];
   const types = await readXml('[Content_Types].xml');
-  if (format !== 'docx' || !Array.from(types.getElementsByTagNameNS('*', 'Override')).some((entry) =>
-    entry.getAttribute('PartName') === '/word/document.xml' &&
-    entry.getAttribute('ContentType') === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml'
+  if (!Array.from(types.getElementsByTagNameNS('*', 'Override')).some((entry) =>
+    entry.getAttribute('PartName') === '/' + part &&
+    entry.getAttribute('ContentType') === 'application/vnd.openxmlformats-officedocument.' + contentType + '.main+xml'
   )) throw invalid();
-  const doc = await readXml('word/document.xml');
-  if (doc.documentElement.localName !== 'document') throw invalid();
+  const doc = await readXml(part);
+  if (doc.documentElement.localName !== root) throw invalid();
+  if (format === 'xlsx') {
+    return Array.from(doc.getElementsByTagNameNS('*', 'sheet'), (sheet) => sheet.getAttribute('name'))
+      .join('\n').slice(0, 200000);
+  }
   return Array.from(doc.getElementsByTagNameNS('*', 'p'), (paragraph) =>
     Array.from(paragraph.getElementsByTagNameNS('*', 't'), (run) => run.textContent).join('')
   ).join('\n').slice(0, 200000);

@@ -1809,7 +1809,7 @@ export class DoclyApp {
 
   async openFileFromBytes(name, bytes, password = null, filePath = null, edits = {}, formData = null) {
     const ext = name.split('.').pop().toLowerCase();
-    if (ext === 'docx') {
+    if (['docx', 'xlsx'].includes(ext)) {
       try {
         const officePreview = await readOfficePreview(bytes, ext);
         const doc = this.tabManager.createDocument(ext, name, null, {

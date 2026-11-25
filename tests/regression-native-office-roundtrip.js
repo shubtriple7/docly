@@ -45,7 +45,7 @@ app.whenReady().then(async () => {
     assert.equal(exportCard.disabled, true, 'Preview must disable exports that cannot read the package');
     assert.match(exportCard.reason, /read.only/i);
 
-    assert.match(preview, format === 'pptx' ? /0 slides/ : /Round trip content/);
+    assert.match(preview, format === 'pptx' ? /1 slide/ : /Round trip content/);
     await run("window.docly.commands.get('file.save').run()");
     assert.deepEqual(saveFormats, [format]);
     assert.deepEqual(fs.readFileSync(output), bytes);

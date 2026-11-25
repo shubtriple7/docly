@@ -62,7 +62,7 @@ export class DoclyApp {
     this.study.setPdfViewer(this.pdfViewer);
     this.ai = new AiRouter(this.eventBus);
     this.sessionManager = new SessionManager(this.store, this.eventBus, this.toasts, this.tabManager);
-    this.sessionManager.reopenPdf = (doc, bytes) =>
+    this.sessionManager.reopenDocument = (doc, bytes) =>
       this.openFileFromBytes(doc.title, bytes, null, doc.filePath, doc.edits, doc.formData);
     this.palette = new CommandPalette(this.commands, this.store, this.eventBus);
     this.ribbon = new RibbonBar(this.store, this.eventBus, this.commands);

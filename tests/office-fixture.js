@@ -1,4 +1,4 @@
-const { crc32 } = require('node:zlib');
+const { crc32, deflateRawSync } = require('node:zlib');
 
 module.exports = function makeOfficeFixture(format) {
   const content = {
@@ -17,25 +17,28 @@ module.exports = function makeOfficeFixture(format) {
   for (const [name, xml] of Object.entries(parts)) {
     const filename = Buffer.from(name);
     const data = Buffer.from(xml);
+    const compressed = deflateRawSync(data);
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50);
     local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(8, 8);
     local.writeUInt32LE(crc32(data), 14);
-    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(compressed.length, 18);
     local.writeUInt32LE(data.length, 22);
     local.writeUInt16LE(filename.length, 26);
     const central = Buffer.alloc(46);
     central.writeUInt32LE(0x02014b50);
     central.writeUInt16LE(20, 4);
     central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(8, 10);
     central.writeUInt32LE(crc32(data), 16);
-    central.writeUInt32LE(data.length, 20);
+    central.writeUInt32LE(compressed.length, 20);
     central.writeUInt32LE(data.length, 24);
     central.writeUInt16LE(filename.length, 28);
     central.writeUInt32LE(offset, 42);
-    entries.push(local, filename, data);
+    entries.push(local, filename, compressed);
     directory.push(central, filename);
-    offset += local.length + filename.length + data.length;
+    offset += local.length + filename.length + compressed.length;
   }
   const end = Buffer.alloc(22);
   end.writeUInt32LE(0x06054b50);

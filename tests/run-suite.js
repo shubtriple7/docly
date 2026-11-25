@@ -50,7 +50,14 @@ async function main() {
       const profileDir = path.join(artifacts, entry.replace(/\.js$/, ''));
       const useNode = nodeTests.has(entry);
       const args = [path.join(testDir, entry)];
-      if (!useNode) args.push('--user-data-dir=' + profileDir);
+      if (!useNode) {
+        args.push(
+          '--user-data-dir=' + profileDir,
+          '--disable-backgrounding-occluded-windows',
+          '--disable-background-timer-throttling',
+          '--disable-renderer-backgrounding'
+        );
+      }
       console.log('\n=== ' + entry + ' ===');
       const result = spawnSync(useNode ? process.execPath : electron, args, {
         cwd: root,

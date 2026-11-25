@@ -597,41 +597,55 @@ ipcMain.handle('log:get-crashes', async () => {
 });
 
 // ── SESSION JOURNAL (CRASH RECOVERY) ──
-function getSessionPath() {
-  return path.join(app.getPath('userData'), 'session_journal.json');
+function getSessionPaths() {
+  const primary = path.join(app.getPath('userData'), 'session_journal.json');
+  return { primary, backup: primary + '.bak' };
 }
 
-ipcMain.handle('session:save', async (event, sessionData) => {
+function readSessionContents(filename) {
   try {
-    const sPath = getSessionPath();
-    atomicWrite(sPath, JSON.stringify(sessionData, null, 2));
+    const contents = fs.readFileSync(filename, 'utf8');
+    JSON.parse(contents);
+    return contents;
+  } catch (error) {
+    if (error.code === 'ENOENT' || error instanceof SyntaxError) return null;
+    throw error;
+  }
+}
+
+ipcMain.handle('session:save', async (_event, sessionData) => {
+  try {
+    const { primary, backup } = getSessionPaths();
+    const previous = readSessionContents(primary);
+    if (previous !== null) atomicWrite(backup, previous);
+    atomicWrite(primary, JSON.stringify(sessionData, null, 2));
     return { success: true };
-  } catch (err) {
-    return { success: false, error: err.message };
+  } catch (error) {
+    return { success: false, error: error.message };
   }
 });
 
 ipcMain.handle('session:get', async () => {
-  try {
-    const sPath = getSessionPath();
-    if (fs.existsSync(sPath)) {
-      return JSON.parse(fs.readFileSync(sPath, 'utf-8'));
+  const { primary, backup } = getSessionPaths();
+  for (const filename of [primary, backup]) {
+    try {
+      const contents = readSessionContents(filename);
+      if (contents !== null) return JSON.parse(contents);
+    } catch (error) {
+      console.warn('Failed reading session journal:', error);
     }
-  } catch (err) {
-    console.warn('Failed reading session journal:', err);
   }
   return null;
 });
 
 ipcMain.handle('session:clear', async () => {
   try {
-    const sPath = getSessionPath();
-    if (fs.existsSync(sPath)) {
-      fs.unlinkSync(sPath);
-    }
+    const { primary, backup } = getSessionPaths();
+    fs.rmSync(backup, { force: true });
+    fs.rmSync(primary, { force: true });
     return { success: true };
-  } catch (err) {
-    return { success: false, error: err.message };
+  } catch (error) {
+    return { success: false, error: error.message };
   }
 });
 
@@ -685,14 +699,16 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', () => {
-  try {
-    const sPath = getSessionPath();
-    if (fs.existsSync(sPath)) {
-      const data = JSON.parse(fs.readFileSync(sPath, 'utf-8'));
-      data.crashed = false;
-      atomicWrite(sPath, JSON.stringify(data, null, 2));
-    }
-  } catch {}
+  for (const filename of Object.values(getSessionPaths())) {
+    try {
+      const contents = readSessionContents(filename);
+      if (contents !== null) {
+        const data = JSON.parse(contents);
+        data.crashed = false;
+        atomicWrite(filename, JSON.stringify(data, null, 2));
+      }
+    } catch {}
+  }
 });
 
 app.on('window-all-closed', () => {

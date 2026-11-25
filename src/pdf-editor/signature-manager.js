@@ -13,6 +13,12 @@ export class SignatureManager {
     this.toasts = toasts;
     this.storageKey = 'docly_saved_signatures';
     this.pdfViewer = null;
+    this.eventBus.on('page:rendered', ({ pageNum, pageWrapper }) => {
+      const doc = this.getActiveDocument();
+      for (const signature of doc?.signatures?.[pageNum] || []) {
+        this.renderSignature(pageWrapper, doc, signature);
+      }
+    });
   }
 
   setPdfViewer(pdfViewer) {
@@ -326,7 +332,58 @@ export class SignatureManager {
     return this._createSignatureElement(pageWrap, pageNum, dataUrl, x, y, width, height, rotationDeg);
   }
 
+  getActiveDocument() {
+    const state = this.store.getState();
+    return state.documents.find((doc) => doc.id === state.activeDocId);
+  }
+
+  markModified(doc) {
+    doc.isModified = true;
+    this.eventBus.emit('doc:modified', doc);
+  }
+
   _createSignatureElement(pageWrap, pageNum, dataUrl, x, y, width, height, rotationDeg) {
+    const doc = this.getActiveDocument();
+    if (!doc) return;
+    const scale = this.getPageScale(pageWrap);
+    const signature = {
+      id: 'sig_' + globalThis.crypto.randomUUID(), pageNum, dataUrl, rotationDeg,
+      x, y, width, height, pdfX: x / scale,
+      pdfY: (pageWrap.clientHeight - y - height) / scale,
+      pdfWidth: width / scale, pdfHeight: height / scale
+    };
+    doc.signatures ??= {};
+    doc.signatures[pageNum] ??= [];
+    doc.signatures[pageNum].push(signature);
+    this.renderSignature(pageWrap, doc, signature);
+    this.markModified(doc);
+    this.store.pushAction({
+      description: `Add signature to page ${pageNum}`,
+      undo: () => {
+        doc.signatures[pageNum] = doc.signatures[pageNum].filter((item) => item !== signature);
+        if (this.getActiveDocument() === doc) document.getElementById(signature.id)?.remove();
+        this.markModified(doc);
+      },
+      redo: () => {
+        doc.signatures[pageNum].push(signature);
+        if (this.getActiveDocument() === doc) {
+          const page = document.getElementById('pdf-page-' + pageNum);
+          if (page) this.renderSignature(page, doc, signature);
+        }
+        this.markModified(doc);
+      }
+    });
+    this.toasts?.show('Signature placed! Drag to reposition or use the resize handles.', 'success');
+  }
+
+  renderSignature(pageWrap, doc, signature) {
+    if (document.getElementById(signature.id)) return;
+    const scale = this.getPageScale(pageWrap);
+    const width = signature.pdfWidth * scale;
+    const height = signature.pdfHeight * scale;
+    const x = signature.pdfX * scale;
+    const y = pageWrap.clientHeight - signature.pdfY * scale - height;
+    const { rotationDeg } = signature;
     let annotLayer = pageWrap.querySelector('.page-annot-layer');
     if (!annotLayer) {
       annotLayer = document.createElement('div');
@@ -338,11 +395,9 @@ export class SignatureManager {
       pageWrap.appendChild(annotLayer);
     }
 
-    const sigId = `sig_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-
     const wrap = document.createElement('div');
     wrap.className = 'annot-signature-placed';
-    wrap.id = sigId;
+    wrap.id = signature.id;
     wrap.style.position = 'absolute';
     wrap.style.left = `${x}px`;
     wrap.style.top = `${y}px`;
@@ -356,7 +411,7 @@ export class SignatureManager {
     }
 
     wrap.innerHTML = `
-      <img src="${dataUrl}" class="sig-content-img" style="width: 100%; height: 100%; object-fit: contain; pointer-events: none; display: block;">
+      <img alt="" class="sig-content-img" style="width: 100%; height: 100%; object-fit: contain; pointer-events: none; display: block;">
       <div class="sig-handle tl" data-handle="tl"></div>
       <div class="sig-handle tr" data-handle="tr"></div>
       <div class="sig-handle bl" data-handle="bl"></div>
@@ -364,50 +419,13 @@ export class SignatureManager {
       <div class="sig-rot-handle" data-handle="rot"></div>
     `;
 
+    wrap.querySelector('img').src = signature.dataUrl;
     annotLayer.appendChild(wrap);
 
-    // Record into document signatures
-    const activeDoc = this.store.getState().documents.find((d) => d.id === this.store.getState().activeDocId);
-    if (activeDoc) {
-      if (!activeDoc.signatures) activeDoc.signatures = {};
-      if (!activeDoc.signatures[pageNum]) activeDoc.signatures[pageNum] = [];
-      
-      const scale = this.getPageScale(pageWrap);
-      const sigData = {
-        id: sigId,
-        pageNum,
-        x,
-        y,
-        width,
-        height,
-        rotationDeg,
-        dataUrl,
-        pdfX: x / scale,
-        pdfY: (pageWrap.clientHeight - (y + height)) / scale,
-        pdfWidth: width / scale,
-        pdfHeight: height / scale
-      };
-      activeDoc.signatures[pageNum].push(sigData);
-
-      // Support Undo/Redo
-      this.store.pushAction({
-        description: `Add signature to page ${pageNum}`,
-        undo: () => {
-          wrap.remove();
-          activeDoc.signatures[pageNum] = activeDoc.signatures[pageNum].filter((s) => s.id !== sigId);
-        },
-        redo: () => {
-          annotLayer.appendChild(wrap);
-          activeDoc.signatures[pageNum].push(sigData);
-        }
-      });
-    }
-
-    this.bindInteractiveHandles(wrap, pageWrap, pageNum, sigId);
-    if (this.toasts) this.toasts.show('Signature placed! Drag to reposition or drag handles to resize/rotate.', 'success');
+    this.bindInteractiveHandles(wrap, pageWrap, doc, signature);
   }
 
-  bindInteractiveHandles(wrap, pageWrap, pageNum, sigId) {
+  bindInteractiveHandles(wrap, pageWrap, doc, sigItem) {
     let isMoving = false;
     let isResizing = false;
     let startX = 0;
@@ -476,22 +494,16 @@ export class SignatureManager {
         isMoving = false;
         isResizing = false;
 
-        // Update stored signature geometry
-        const activeDoc = this.store.getState().documents.find((d) => d.id === this.store.getState().activeDocId);
-        if (activeDoc && activeDoc.signatures && activeDoc.signatures[pageNum]) {
-          const sigItem = activeDoc.signatures[pageNum].find((s) => s.id === sigId);
-          if (sigItem) {
-            sigItem.x = parseFloat(wrap.style.left);
-            sigItem.y = parseFloat(wrap.style.top);
-            sigItem.width = parseFloat(wrap.style.width);
-            sigItem.height = parseFloat(wrap.style.height);
-            const scale = this.getPageScale(pageWrap);
-            sigItem.pdfX = sigItem.x / scale;
-            sigItem.pdfY = (pageWrap.clientHeight - (sigItem.y + sigItem.height)) / scale;
-            sigItem.pdfWidth = sigItem.width / scale;
-            sigItem.pdfHeight = sigItem.height / scale;
-          }
-        }
+        sigItem.x = parseFloat(wrap.style.left);
+        sigItem.y = parseFloat(wrap.style.top);
+        sigItem.width = parseFloat(wrap.style.width);
+        sigItem.height = parseFloat(wrap.style.height);
+        const scale = this.getPageScale(pageWrap);
+        sigItem.pdfX = sigItem.x / scale;
+        sigItem.pdfY = (pageWrap.clientHeight - (sigItem.y + sigItem.height)) / scale;
+        sigItem.pdfWidth = sigItem.width / scale;
+        sigItem.pdfHeight = sigItem.height / scale;
+        this.markModified(doc);
       };
 
       window.addEventListener('mousemove', onMouseMove);

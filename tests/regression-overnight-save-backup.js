@@ -32,6 +32,28 @@ app.whenReady().then(async () => {
   const backups = fs.readdirSync(profile).filter((name) => /^\.docly-backup-.*\.pdf$/.test(name));
   assert.equal(backups.length, 1);
   assert.deepEqual(fs.readFileSync(path.join(profile, backups[0])), previous);
+  const rename = fs.renameSync;
+  let replaced = false;
+  fs.renameSync = (temp, target) => {
+    if (target === output && path.dirname(temp) === profile) {
+      const error = new Error('Injected full volume at replacement');
+      error.code = 'ENOSPC';
+      replaced = true;
+      throw error;
+    }
+    return rename(temp, target);
+  };
+  try {
+    const full = await save();
+    assert.equal(replaced, true);
+    assert.equal(full.success, false);
+    assert.match(full.error, /not enough space/i);
+    assert.deepEqual(fs.readFileSync(output), next);
+    assert.equal(fs.readdirSync(profile).some((name) => name.endsWith('.tmp')), false);
+  } finally {
+    fs.renameSync = rename;
+  }
+
   selected = blocked;
   const failed = await save();
   assert.equal(failed.success, false);

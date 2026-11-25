@@ -47,6 +47,7 @@ async function child() {
   require('../main.js');
   await app.whenReady();
   const win = BrowserWindow.getAllWindows()[0];
+  win.webContents.setBackgroundThrottling(false);
   if (win.webContents.isLoading()) {
     await new Promise((resolve) => win.webContents.once('did-finish-load', resolve));
   }

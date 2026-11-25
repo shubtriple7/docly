@@ -149,13 +149,15 @@ export class SessionManager {
         type: doc.type,
         title: doc.title,
         filePath: doc.filePath || null,
-        sourceSnapshot,
+        pdfSnapshot: doc.type === 'pdf' ? sourceSnapshot : null,
+        officeSnapshot: doc.officeBytes ? sourceSnapshot : null,
         nativeOffice: Boolean(doc.officeBytes),
         fingerprint: doc.fingerprint || null,
         scrollPos: scrollY || doc.scrollPos || 0,
         zoomLevel: doc.zoomLevel || state.zoomLevel || 100,
         isModified: Boolean(doc.isModified),
         edits: doc.edits || {},
+        inkStrokes: doc.type === 'pdf' ? doc.inkStrokes || [] : null,
         formData: doc.type === 'pdf' ? doc.formData || {} : null,
         content: doc.type !== 'pdf' ? (doc.content || '') : null
       };
@@ -278,7 +280,7 @@ export class SessionManager {
         let doc;
         if (docData.type === 'pdf' || docData.nativeOffice) {
           const file = docData.filePath ? await window.electronAPI?.readFileBytes(docData.filePath) : null;
-          const snapshot = docData.sourceSnapshot ?? docData.pdfSnapshot;
+          const snapshot = docData.officeSnapshot ?? docData.pdfSnapshot ?? docData.sourceSnapshot;
           const bytes = file?.bytes ? new Uint8Array(file.bytes) :
             typeof snapshot === 'string' && snapshot.length <= 6 * 1024 * 1024
               ? Uint8Array.fromBase64(snapshot) : null;

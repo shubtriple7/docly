@@ -227,6 +227,7 @@ export class AnnotationManager {
             width: this.inkWidth,
             points: pdfPoints
           });
+          doc.isModified = true;
           this.eventBus?.emit('doc:modified', doc);
         }
       } else if (cur.mode === 'highlight') {

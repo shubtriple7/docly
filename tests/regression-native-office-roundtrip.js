@@ -38,6 +38,13 @@ app.whenReady().then(async () => {
     assert.equal(await open(), format, 'Native picker must open the Office package');
     const preview = await run("document.getElementById('office-preview')?.textContent || ''");
     assert.match(preview, /read.only/i);
+    const exportCard = await run(`(() => {
+      const el = document.getElementById('export-as-txt');
+      return { disabled: el.hasAttribute('disabled'), reason: el.title };
+    })()`);
+    assert.equal(exportCard.disabled, true, 'Preview must disable exports that cannot read the package');
+    assert.match(exportCard.reason, /read.only/i);
+
     assert.match(preview, format === 'pptx' ? /0 slides/ : /Round trip content/);
     await run("window.docly.commands.get('file.save').run()");
     assert.deepEqual(saveFormats, [format]);

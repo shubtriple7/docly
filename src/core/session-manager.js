@@ -133,10 +133,11 @@ export class SessionManager {
     const state = this.store.getState();
     let snapshotBudget = window.electronAPI ? 4 * 1024 * 1024 : 256 * 1024;
     const documents = (state.documents || []).map((doc) => {
-      let pdfSnapshot = null;
-      if (doc.type === 'pdf' && !doc.filePath && doc.pdfBytes?.byteLength <= snapshotBudget) {
-        snapshotBudget -= doc.pdfBytes.byteLength;
-        pdfSnapshot = doc.pdfBytes.toBase64();
+      let sourceSnapshot = null;
+      const sourceBytes = doc.type === 'pdf' ? doc.pdfBytes : doc.officeBytes;
+      if (!doc.filePath && sourceBytes?.byteLength <= snapshotBudget) {
+        snapshotBudget -= sourceBytes.byteLength;
+        sourceSnapshot = sourceBytes.toBase64();
       }
       let scrollY = 0;
       const vp = document.getElementById('paper-viewport') || document.querySelector('.editor-scroll-container');
@@ -148,7 +149,8 @@ export class SessionManager {
         type: doc.type,
         title: doc.title,
         filePath: doc.filePath || null,
-        pdfSnapshot,
+        sourceSnapshot,
+        nativeOffice: Boolean(doc.officeBytes),
         fingerprint: doc.fingerprint || null,
         scrollPos: scrollY || doc.scrollPos || 0,
         zoomLevel: doc.zoomLevel || state.zoomLevel || 100,
@@ -264,15 +266,15 @@ export class SessionManager {
     for (const docData of source) {
       try {
         let doc;
-        if (docData.type === 'pdf') {
+        if (docData.type === 'pdf' || docData.nativeOffice) {
           const file = docData.filePath ? await window.electronAPI?.readFileBytes(docData.filePath) : null;
-          const snapshot = docData.pdfSnapshot;
+          const snapshot = docData.sourceSnapshot ?? docData.pdfSnapshot;
           const bytes = file?.bytes ? new Uint8Array(file.bytes) :
             typeof snapshot === 'string' && snapshot.length <= 6 * 1024 * 1024
               ? Uint8Array.fromBase64(snapshot) : null;
-          if (!bytes || !this.reopenPdf) throw new Error('Original PDF is unavailable');
-          doc = await this.reopenPdf(docData, bytes);
-          if (!doc) throw new Error('PDF could not be restored');
+          if (!bytes || !this.reopenDocument) throw new Error('Original file is unavailable');
+          doc = await this.reopenDocument(docData, bytes);
+          if (!doc) throw new Error('Document could not be restored');
         } else {
           doc = this.tabManager.createDocument(docData.type, docData.title, docData.content);
           doc.edits = docData.edits || {};

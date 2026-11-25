@@ -45,6 +45,17 @@ app.whenReady().then(async () => {
     await run("window.docly.tabManager.closeDocument(window.docly.getActiveDocument().id)");
     selected = output;
     assert.equal(await open(), format);
+    const restored = await run(`(async () => {
+      const d = window.docly;
+      const snapshot = d.sessionManager.getSessionSnapshot();
+      d.tabManager.closeDocument(d.getActiveDocument().id);
+      await d.sessionManager.restoreSession(snapshot);
+      return {
+        type: d.getActiveDocument()?.type,
+        preview: Boolean(d.getActiveDocument()?.officeBytes)
+      };
+    })()`);
+    assert.deepEqual(restored, { type: format, preview: true }, 'Recovery must reopen the native package');
     await run("window.docly.tabManager.closeDocument(window.docly.getActiveDocument().id)");
     console.log('PASS native ' + format.toUpperCase() + ' opens, saves unchanged bytes, and reopens.');
   }

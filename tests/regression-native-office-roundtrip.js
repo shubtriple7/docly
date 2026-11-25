@@ -4,18 +4,19 @@ const path = require('node:path');
 const { app, BrowserWindow, dialog } = require('electron');
 const makeOfficeFixture = require('./office-fixture');
 
-const format = process.env.DOCLY_OFFICE_FIXTURE || 'docx';
+const formats = process.env.DOCLY_OFFICE_FIXTURE ? [process.env.DOCLY_OFFICE_FIXTURE] : ['docx', 'xlsx', 'pptx'];
 const root = path.join(__dirname, '..', 'dist', 'test-artifacts');
 fs.mkdirSync(root, { recursive: true });
-const profile = fs.mkdtempSync(path.join(root, format + '-roundtrip-'));
+const profile = fs.mkdtempSync(path.join(root, 'office-roundtrip-'));
 app.setPath('userData', profile);
-const input = path.join(profile, 'source.' + format);
-const output = path.join(profile, 'copy.' + format);
-const bytes = makeOfficeFixture(format);
-fs.writeFileSync(input, bytes);
-let selected = input;
+let selected;
+let output;
+let saveFormats;
 dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [selected] });
-dialog.showSaveDialog = async () => ({ canceled: false, filePath: output });
+dialog.showSaveDialog = async (_win, options) => {
+  saveFormats = options.filters.flatMap((filter) => filter.extensions);
+  return { canceled: false, filePath: output };
+};
 require('../main.js');
 
 app.whenReady().then(async () => {
@@ -29,17 +30,24 @@ app.whenReady().then(async () => {
     await d.openFileDialogPrompt();
     return d.getActiveDocument()?.type ?? null;
   })()`);
-  assert.equal(await open(), format, 'Native picker must open the Office package');
-  assert.match(await run("document.getElementById('office-preview')?.textContent || ''"), /read.only/i);
-  if (format !== 'pptx') {
-    assert.match(await run("document.getElementById('office-preview').textContent"), /Round trip content/);
+  for (const format of formats) {
+    selected = path.join(profile, 'source.' + format);
+    output = path.join(profile, 'copy.' + format);
+    const bytes = makeOfficeFixture(format);
+    fs.writeFileSync(selected, bytes);
+    assert.equal(await open(), format, 'Native picker must open the Office package');
+    const preview = await run("document.getElementById('office-preview')?.textContent || ''");
+    assert.match(preview, /read.only/i);
+    assert.match(preview, format === 'pptx' ? /0 slides/ : /Round trip content/);
+    await run("window.docly.commands.get('file.save').run()");
+    assert.deepEqual(saveFormats, [format]);
+    assert.deepEqual(fs.readFileSync(output), bytes);
+    await run("window.docly.tabManager.closeDocument(window.docly.getActiveDocument().id)");
+    selected = output;
+    assert.equal(await open(), format);
+    await run("window.docly.tabManager.closeDocument(window.docly.getActiveDocument().id)");
+    console.log('PASS native ' + format.toUpperCase() + ' opens, saves unchanged bytes, and reopens.');
   }
-  await run("window.docly.commands.get('file.save').run()");
-  assert.deepEqual(fs.readFileSync(output), bytes);
-  await run("window.docly.tabManager.closeDocument(window.docly.getActiveDocument().id)");
-  selected = output;
-  assert.equal(await open(), format);
-  console.log('PASS native ' + format.toUpperCase() + ' opens, saves unchanged bytes, and reopens.');
   app.exit(0);
 }).catch((error) => {
   console.error(error);

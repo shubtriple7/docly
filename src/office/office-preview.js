@@ -70,7 +70,8 @@ export async function readOfficePreview(bytes, format) {
 
   const mainParts = {
     docx: ['word/document.xml', 'wordprocessingml.document', 'document'],
-    xlsx: ['xl/workbook.xml', 'spreadsheetml.sheet', 'workbook']
+    xlsx: ['xl/workbook.xml', 'spreadsheetml.sheet', 'workbook'],
+    pptx: ['ppt/presentation.xml', 'presentationml.presentation', 'presentation']
   };
   const [part, contentType, root] = mainParts[format];
   const types = await readXml('[Content_Types].xml');
@@ -83,6 +84,10 @@ export async function readOfficePreview(bytes, format) {
   if (format === 'xlsx') {
     return Array.from(doc.getElementsByTagNameNS('*', 'sheet'), (sheet) => sheet.getAttribute('name'))
       .join('\n').slice(0, 200000);
+  }
+  if (format === 'pptx') {
+    const slides = doc.getElementsByTagNameNS('*', 'sldId').length;
+    return slides === 1 ? '1 slide' : slides + ' slides';
   }
   return Array.from(doc.getElementsByTagNameNS('*', 'p'), (paragraph) =>
     Array.from(paragraph.getElementsByTagNameNS('*', 't'), (run) => run.textContent).join('')

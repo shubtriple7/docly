@@ -264,6 +264,7 @@ export class DoclyApp {
           }
           const target = await api.saveFileDialog(active.title);
           if (!target || this.getActiveDocument() !== active) return;
+          if (!/\.pdf$/i.test(target)) throw new Error('Choose a filename with the .pdf extension');
           const bytes = await this.exporter.exportPdf(null, { download: false, preserveOriginal: true });
           if (!bytes) return;
           const result = await api.saveFileBytes(target, bytes);

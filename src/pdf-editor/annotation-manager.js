@@ -87,6 +87,8 @@ export class AnnotationManager {
       const origTop = parseFloat(el.style.top) || 0;
       const page = el.closest('.pdf-page-wrapper');
       const scale = this.getScale();
+      const doc = this.getActiveDocument();
+      let changed = false;
 
       const onMove = (ev) => {
         const dx = ev.clientX - startX;
@@ -97,6 +99,7 @@ export class AnnotationManager {
         el.style.top = `${nextTop}px`;
         if (annotRecord && page) {
           const h = parseFloat(el.style.height) || el.offsetHeight || 40;
+          changed = true;
           annotRecord.pdfX = nextLeft / scale;
           annotRecord.pdfY = (page.clientHeight - (nextTop + h)) / scale;
         }
@@ -105,6 +108,7 @@ export class AnnotationManager {
       const onUp = () => {
         window.removeEventListener('pointermove', onMove);
         window.removeEventListener('pointerup', onUp);
+        if (changed && doc) this.eventBus?.emit('doc:modified', doc);
       };
 
       window.addEventListener('pointermove', onMove);
@@ -310,9 +314,12 @@ export class AnnotationManager {
 
     const pageH = pageWrap.clientHeight;
     for (const record of annots) {
-      if (record.type !== 'note') continue;
-      if ([...annotLayer.querySelectorAll('.annot-sticky-note')].some((note) => note.dataset.annotId === record.id)) continue;
-      this.renderStickyNote(annotLayer, doc, record, record.pdfX * scale, pageH - record.pdfY * scale - 70);
+      if ([...annotLayer.children].some((item) => item.dataset.annotId === record.id)) continue;
+      if (record.type === 'note') {
+        this.renderStickyNote(annotLayer, doc, record, record.pdfX * scale, pageH - record.pdfY * scale - 70);
+      } else if (record.type === 'shape') {
+        this.renderShape(annotLayer, record, scale, pageH);
+      }
     }
     strokes.forEach((stroke) => {
       if (annotLayer.querySelector(`[data-annot-id="${stroke.id}"]`)) return;
@@ -420,7 +427,29 @@ export class AnnotationManager {
     const width = 180;
     const height = type === 'line' ? 3 : 100;
 
+    const record = {
+      id: globalThis.crypto.randomUUID(),
+      type: 'shape',
+      shapeType: type,
+      pageNum: target.pageNum,
+      pdfX: left / scale,
+      pdfY: (target.page.clientHeight - (top + height)) / scale,
+      pdfWidth: width / scale,
+      pdfHeight: height / scale
+    };
+    this.recordDocAnnotation(record);
+    this.renderShape(target.annotLayer, record, scale, target.page.clientHeight);
+    this.toasts?.show(`Shape (${type}) added`, 'info', 1500);
+  }
+
+  renderShape(layer, record, scale, pageHeight) {
+    const type = record.shapeType;
+    const left = record.pdfX * scale;
+    const width = record.pdfWidth * scale;
+    const height = record.pdfHeight * scale;
+    const top = pageHeight - record.pdfY * scale - height;
     const shape = document.createElement('div');
+    shape.dataset.annotId = record.id;
     shape.className = `annot-item annot-shape annot-${type}`;
     shape.style.position = 'absolute';
     shape.style.left = `${left}px`;
@@ -434,35 +463,23 @@ export class AnnotationManager {
     shape.style.cursor = 'move';
 
     if (type === 'arrow') {
+      const markerId = 'arrow-' + globalThis.crypto.randomUUID();
       shape.innerHTML = `
         <svg width="100%" height="100%" viewBox="0 0 180 100" style="overflow: visible;">
           <defs>
-            <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+            <marker id="${markerId}" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
               <polygon points="0 0, 10 3.5, 0 7" fill="#0078d4" />
             </marker>
           </defs>
-          <line x1="10" y1="50" x2="160" y2="50" stroke="#0078d4" stroke-width="3" marker-end="url(#arrowhead)" />
+          <line x1="10" y1="50" x2="160" y2="50" stroke="#0078d4" stroke-width="3" marker-end="url(#${markerId})" />
         </svg>
       `;
       shape.style.border = 'none';
       shape.style.background = 'transparent';
     }
 
-    const record = {
-      id: `shape_${Date.now()}`,
-      type: 'shape',
-      shapeType: type,
-      pageNum: target.pageNum,
-      pdfX: left / scale,
-      pdfY: (target.page.clientHeight - (top + height)) / scale,
-      pdfWidth: width / scale,
-      pdfHeight: height / scale
-    };
-    this.recordDocAnnotation(record);
     this.makeDraggable(shape, record);
-
-    target.annotLayer.appendChild(shape);
-    if (this.toasts) this.toasts.show(`Shape (${type}) added`, 'info', 1500);
+    layer.appendChild(shape);
   }
 
   // 3. IMAGE ANNOTATION

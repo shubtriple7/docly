@@ -266,3 +266,9 @@ Phase A observations above describe the historical audit target. Phase B address
 - Native Office round trips, disk-full verification, complete recovery of unsaved objects, signing and clean Windows verification remain open. See the [format support matrix](../support-matrix.md) and [morning report](../overnight/MORNING_REPORT.md).
 
 Release checks at application revision ae725fd passed 53/53 three times, with green lint and an unsigned unpacked Windows build. Two 30-minute soak runs completed 387 and 388 cycles, with zero canvases remaining after tab close in every sample. The final generated 200-page probe recorded 199 ms to the first canvas and a 16.7 ms p95 frame interval. See the linked morning report for scope and remaining release gaps.
+
+## Native Office continuation on overnight/2026-11-26
+
+Native Open now validates standard DOCX, XLSX and PPTX packages and shows read-only previews. Native Save copies the original package without rewriting it. The Electron regression opens compressed fixtures through the picker, verifies the preview and format-specific save dialog, compares the saved bytes, reopens the copy and restores it from the journal. Imported Office editing and external application interoperability remain outside this check. See the [support matrix](../support-matrix.md).
+
+The continuation also verifies an injected ENOSPC during replacement, makes recovery-journal write failures visible, and restores PDF ink strokes and editable sticky notes. P2 began by disabling unsupported export controls in native Office previews. The [progress log](../overnight/PROGRESS.md) records the individual red and green runs.

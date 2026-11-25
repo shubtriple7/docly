@@ -1,5 +1,7 @@
 # Docly morning report
 
+This report records the first overnight checkpoint. See [Overnight progress](PROGRESS.md) for the native Office continuation and its release results.
+
 ## 1. Summary
 
 1. The overnight branch is overnight/2026-11-26. The rollback tag is pre-overnight at 183127d.

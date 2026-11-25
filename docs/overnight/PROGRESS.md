@@ -5,7 +5,7 @@ Branch `overnight/2026-11-26`. Rollback tag `pre-overnight` points to `183127d`.
 | Priority | Status | Commit and evidence |
 | --- | --- | --- |
 | P0 Audit fixes, mutation tests and native path handling | done | P0 fixes and evidence are recorded below. 43/43 on the first verification pass. |
-| P1 Atomic saves, crash recovery, format support and soak | in progress | Preserve the existing PDF regressions. Verify full session recovery and sustained workload separately. |
+| P1 Atomic saves, crash recovery, format support and soak | in progress | Byte-exact native Office round trips and text, form, ink, note, and Office session recovery are verified. Full-volume writes and recovery of additional PDF object types remain open. |
 | P2 Feature and contract completeness | in progress | Began by disabling unsupported exports in read-only Office tabs. Contract and PDF ribbon suites passed. |
 | P3 Local AI polish and privacy | todo | Existing loopback tests are part of the baseline. |
 | P4 Original Docly pet | todo | Starts after P3. |
@@ -42,7 +42,7 @@ Keep test profiles, generated fixtures and logs under the ignored `dist/overnigh
 - P0 full logs record 43/43, 43/43 and 44/44. The third run includes the first P1 regression.
 - The baseline soak ended after 118 cycles and about 544 seconds at 1,330,656 KiB renderer working set. The first post-fix soak completed 1,800,008 ms, 387 cycles and 39 chat responses. Renderer working set ranged from 159,492 to 168,356 KiB. DOM count stayed at 1,849, heap samples were 10.0 to 13.4 MB, and every closed-tab canvas sample was zero. The repeat is recorded separately.
 - The standalone release probe measured 211 ms to the first canvas on a generated 200-page PDF, p95 frame interval 16.8 ms, peak renderer 221,864 KiB and peak GPU 379,220 KiB. Four canvases remained after the page-jump workload and zero after close. In the hub, Chromium reported nine named buttons and 12 keyboard Tab inputs sampled 11 distinct positions.
-- The support matrix records verified PDF behavior and unavailable native Office formats. P1 cannot be called complete without Office round trips, a complete interrupted-write matrix, and coverage for every type of unsaved edit.
+- At the first checkpoint, native Office formats were unavailable. The continuation below records byte-exact Office verification. Full interrupted-write and recovery coverage remain open.
 
 | P1 continuation | Commit | Regression before and after |
 | --- | --- | --- |
@@ -77,3 +77,26 @@ Independent Windows picker, ribbon, command contract, and defensive security che
 
 - d8bda8c verifies raw-deflate package entries. 6ea2670 injects ENOSPC at replacement and confirms the existing file survives, the temporary file is removed, and the error says what to try. A real full-volume save and recovery of every unsaved edit type are still unverified.
 - The P2 contract suite passed 8/8 and the PDF ribbon suite 7/7. The contract inventory still lists eight controls without a command registration and is narrower than an exhaustive effect audit.
+
+### Recovery and release continuation
+
+| Finding | Commit | Regression evidence |
+| --- | --- | --- |
+| A journal write failure was silent | 63f3a3b | The real IPC error initially produced zero warnings. The app now reports one warning while the error persists and preserves the existing state. |
+| An occluded fixture window could delay a crash test update | 95dc959 | The edit stage timed out with only the initial snapshot written. Three unthrottled fixture runs passed with the original assertions and process kill. |
+| Session recovery dropped PDF ink | 8db82be | The pointer fixture recorded one stroke but restored zero and cleared the dirty state. After the fix, the model and rendered path both contain the restored stroke and the document is modified. Legacy PDF snapshot keys are retained. |
+
+| The AcroForm fixture stalled when its window was occluded | 2c5ce35 | Three targeted reruns with throttling disabled passed the original field and journal assertions. |
+| Session recovery dropped sticky note edits | f5c31bc | The note text changed in memory but did not reopen. The same test now restores the edited note and the dirty flag. |
+| Multiple native Electron fixtures stalled during unattended runs | 8b5a3ef | Timed-out cases were isolated to native windows. Test-only renderer switches kept the four targeted fixtures responsive with their original assertions. |
+| Corruption of the primary session snapshot lost its previous generation | e45e58a | A malformed primary returned no session. Recovery now reads the previous generation, and discarding clears both snapshots. |
+
+The interrupted application-save case used an injected filesystem error inside the isolated test process. Separately, the workspace volume filled during a full suite. That incomplete run is excluded from clean results. Space was reclaimed from generated caches and superseded build files, while preserving fixture documents, logs and the current build.
+
+### Release verification
+
+- Final application revision e45e58a passed 58/58 suites in each of three runs. Logs are under dist/overnight/office-release-verified-1.log through office-release-verified-3.log. Lint passed with zero warnings.
+- The unsigned unpacked Windows package passed both archive checks, including 27 runtime assets. The packaged main, Office reader, recovery and annotation modules matched the checked-out source bytes.
+- The standalone network probe passed six request-policy cases and five CSP expectations. The hub sample inspected nine named buttons and traversed 11 distinct positions using 12 Tab inputs. The 200-page PDF first canvas took 198 ms, with a 16.7 ms p95 frame interval and zero canvases after close.
+- P1 still needs full-volume and external Office validation. Recovery of other PDF object types, including placed signatures and shapes, remains open. For P2, the eight unregistered controls in the contract inventory still need an effect audit. Native Office preview safety is covered in the release suite.
+- Two 30-minute PDF soaks completed. The first ran 388 cycles and the repeat ran 387. Each received 39 chat responses. The renderer working-set ranges were 160,332 to 169,096 KiB and 162,408 to 170,828 KiB. Both held at 1,852 sampled DOM nodes and zero closed-tab canvases. Heap ranged from 10.0 to 14.3 MB and 10.0 to 13.4 MB, respectively. The harness checks nonempty chat responses, which can include fallback output. Both runs started before the final main-process session backup change. The soak does not use the main-process journal path, which passed its own regression on the final revision.

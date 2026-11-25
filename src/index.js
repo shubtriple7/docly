@@ -1428,15 +1428,9 @@ export class DoclyApp {
     });
 
     // Titlebar Quick Access Buttons
-    document.getElementById('qa-save-btn')?.addEventListener('click', () => {
-      this.commands.execute('file.save');
-    });
-    document.getElementById('qa-undo-btn')?.addEventListener('click', () => {
-      this.commands.execute('edit.undo');
-    });
-    document.getElementById('qa-redo-btn')?.addEventListener('click', () => {
-      this.commands.execute('edit.redo');
-    });
+    this.commands.bindButton('qa-save-btn', 'file.save');
+    this.commands.bindButton('qa-undo-btn', 'edit.undo');
+    this.commands.bindButton('qa-redo-btn', 'edit.redo');
 
     // Titlebar AI Assistant Button
     document.getElementById('titlebar-ai-btn')?.addEventListener('click', () => {

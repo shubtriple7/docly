@@ -5,7 +5,7 @@ Branch `overnight/2026-11-26`. Rollback tag `pre-overnight` points to `183127d`.
 | Priority | Status | Commit and evidence |
 | --- | --- | --- |
 | P0 Audit fixes, mutation tests and native path handling | done | P0 fixes and evidence are recorded below. 43/43 on the first verification pass. |
-| P1 Atomic saves, crash recovery, format support and soak | in progress | Byte-exact native Office round trips and text, form, ink, note, and Office session recovery are verified. Full-volume writes and recovery of additional PDF object types remain open. |
+| P1 Atomic saves, crash recovery, format support and soak | in progress | Byte-exact Office round trips passed in Word, Excel, and PowerPoint. Recovery covers text, forms, ink, notes, placed signatures, and shapes. The actual full-volume case is still open. |
 | P2 Feature and contract completeness | in progress | Began by disabling unsupported exports in read-only Office tabs. Contract and PDF ribbon suites passed. |
 | P3 Local AI polish and privacy | todo | Existing loopback tests are part of the baseline. |
 | P4 Original Docly pet | todo | Starts after P3. |
@@ -98,5 +98,25 @@ The interrupted application-save case used an injected filesystem error inside t
 - Final application revision e45e58a passed 58/58 suites in each of three runs. Logs are under dist/overnight/office-release-verified-1.log through office-release-verified-3.log. Lint passed with zero warnings.
 - The unsigned unpacked Windows package passed both archive checks, including 27 runtime assets. The packaged main, Office reader, recovery and annotation modules matched the checked-out source bytes.
 - The standalone network probe passed six request-policy cases and five CSP expectations. The hub sample inspected nine named buttons and traversed 11 distinct positions using 12 Tab inputs. The 200-page PDF first canvas took 198 ms, with a 16.7 ms p95 frame interval and zero canvases after close.
-- P1 still needs full-volume and external Office validation. Recovery of other PDF object types, including placed signatures and shapes, remains open. For P2, the eight unregistered controls in the contract inventory still need an effect audit. Native Office preview safety is covered in the release suite.
+- At this checkpoint, full-volume and external Office validation and signature and shape recovery were open. The continuation below records subsequent fixes and results.
 - Two 30-minute PDF soaks completed. The first ran 388 cycles and the repeat ran 387. Each received 39 chat responses. The renderer working-set ranges were 160,332 to 169,096 KiB and 162,408 to 170,828 KiB. Both held at 1,852 sampled DOM nodes and zero closed-tab canvases. Heap ranged from 10.0 to 14.3 MB and 10.0 to 13.4 MB, respectively. The harness checks nonempty chat responses, which can include fallback output. Both runs started before the final main-process session backup change. The soak does not use the main-process journal path, which passed its own regression on the final revision.
+
+## Signature, shape, and external Office continuation
+
+| Finding | Commit | Red and green |
+| --- | --- | --- |
+| Placed PDF signature recovery | ca42b6c | Restore returned no signature, image, position, or rotation. Now it restores the same image and geometry and marks the document modified. |
+| PDF shape recovery | a6268be | Restore returned an empty shape list. Rectangle, ellipse, line, and arrow now return at their original dimensions and position. |
+| Quick-access registry wiring (P2) | 6dfdc34 | Save, Undo, and Redo lacked registry bindings and Undo and Redo looked enabled in read-only previews. All three now follow the registry, with editing actions disabled in previews. |
+| Signature rotation handle (P2) | 5b6f4c1 | Dragging the handle left the stored angle at zero. A quarter-turn now appears on screen and the saved angle matches. The assertion allows less than one degree of integer-pointer rounding. |
+
+Microsoft Office verification (004d2b1) passed for all three formats. Word reopened the original text, Excel reopened the sheet with its formula and evaluated result, and PowerPoint reopened the slide title. The native regression also compared every byte before the Office reopens. The opt-in PowerShell test uses isolated generated files.
+
+Actual full-volume saves remain unverified. There is no disposable writable volume available, the workspace process is not elevated, and no existing WinFsp or Docker volume was available. The shared workspace and unrelated volumes were left available. The existing fault-injection test verifies ENOSPC at the replacement call, original-file preservation, cleanup, and feedback.
+
+### Release verification
+
+- Application revision 5b6f4c1 passed 62/62 suites on each of the three final runs. The earlier run stopped at 60/61 because a test could not create its temporary directory on the then-full workspace volume. That setup failure did not exercise the native save path. Generated caches were reclaimed before the clean reruns.
+- Lint, the unsigned unpacked Windows build, both archive checks, the six network-policy cases, and five CSP cases passed. The checked packaged sources for the quick-access and recovery changes match the workspace.
+- The 200-page PDF probe measured 245 ms to the first canvas and a 16.8 ms p95 frame interval, with zero canvases after close. The hub sample found nine named buttons and 11 distinct positions over 12 Tab inputs.
+- The 30-minute PDF soak completed 387 cycles and 39 chat responses. Renderer working set ranged from 148,468 to 154,084 KiB, sampled heap from 10 to 14.3 MB, and closed-tab canvases stayed at zero. The soak began before the rotation-handle change and did not exercise that handle. The rotation regression and all three final full suites exercised the updated code.

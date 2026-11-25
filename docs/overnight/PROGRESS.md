@@ -5,7 +5,7 @@ Branch `overnight/2026-11-26`. Rollback tag `pre-overnight` points to `183127d`.
 | Priority | Status | Commit and evidence |
 | --- | --- | --- |
 | P0 Audit fixes, mutation tests and native path handling | done | P0 fixes and evidence are recorded below. 43/43 on the first verification pass. |
-| P1 Atomic saves, crash recovery, format support and soak | in progress | Byte-exact Office round trips passed in Word, Excel, and PowerPoint. Recovery covers text, forms, ink, notes, placed signatures, and shapes. The actual full-volume case is still open. |
+| P1 Atomic saves, crash recovery, format support and soak | done | Byte-exact Office round trips passed in Word, Excel, and PowerPoint. Recovery covers text, forms, ink, notes, placed signatures, and shapes. Native overwrite behavior passed both failure points on the disposable full-volume test. |
 | P2 Feature and contract completeness | in progress | Began by disabling unsupported exports in read-only Office tabs. Contract and PDF ribbon suites passed. |
 | P3 Local AI polish and privacy | todo | Existing loopback tests are part of the baseline. |
 | P4 Original Docly pet | todo | Starts after P3. |
@@ -120,3 +120,9 @@ Actual full-volume saves remain unverified. There is no disposable writable volu
 - Lint, the unsigned unpacked Windows build, both archive checks, the six network-policy cases, and five CSP cases passed. The checked packaged sources for the quick-access and recovery changes match the workspace.
 - The 200-page PDF probe measured 245 ms to the first canvas and a 16.8 ms p95 frame interval, with zero canvases after close. The hub sample found nine named buttons and 11 distinct positions over 12 Tab inputs.
 - The 30-minute PDF soak completed 387 cycles and 39 chat responses. Renderer working set ranged from 148,468 to 154,084 KiB, sampled heap from 10 to 14.3 MB, and closed-tab canvases stayed at zero. The soak began before the rotation-handle change and did not exercise that handle. The rotation regression and all three final full suites exercised the updated code.
+
+## P1 full-volume completion
+
+The 128 MiB disposable NTFS VHD test passed using the production Electron save IPC, with no filesystem errors injected. At 147,456 bytes free, the backup failed. At 5,390,336 bytes free, the backup committed and its original bytes matched, then the replacement failed. Both cases preserved the original, reported insufficient space, and left no temporary files. Freeing space allowed the retry to succeed and its complete replacement bytes matched. The elevated helper detached and removed the VHD after the test.
+
+This closes the remaining P1 full-volume verification. The external Office and signature and shape results are recorded in the preceding section.

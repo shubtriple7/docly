@@ -1,16 +1,35 @@
 const { crc32, deflateRawSync } = require('node:zlib');
 
 module.exports = function makeOfficeFixture(format) {
+  const packageRelationships = 'http://schemas.openxmlformats.org/package/2006/relationships';
+  const officeRelationships = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
   const content = {
     docx: ['word/document.xml', '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Round trip content</w:t></w:r></w:p></w:body></w:document>', 'wordprocessingml.document'],
-    xlsx: ['xl/workbook.xml', '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheets><sheet name="Round trip content" sheetId="1"/></sheets></workbook>', 'spreadsheetml.sheet'],
-    pptx: ['ppt/presentation.xml', '<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"/>', 'presentationml.presentation']
+    xlsx: ['xl/workbook.xml', '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Round trip content" sheetId="1" r:id="rId1"/></sheets></workbook>', 'spreadsheetml.sheet'],
+    pptx: ['ppt/presentation.xml', '<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>', 'presentationml.presentation']
   }[format];
   const parts = {
     '[Content_Types].xml': '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/' + content[0] + '" ContentType="application/vnd.openxmlformats-officedocument.' + content[2] + '.main+xml"/></Types>',
     '_rels/.rels': '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="' + content[0] + '"/></Relationships>',
     [content[0]]: content[1]
   };
+  function addRelated(relationshipsPath, relativePath, filePath, type, xml) {
+    parts[relationshipsPath] = '<Relationships xmlns="' + packageRelationships + '"><Relationship Id="rId1" Type="' +
+      officeRelationships + '/' + type + '" Target="' + relativePath + '"/></Relationships>';
+    parts[filePath] = xml;
+    const override = '<Override PartName="/' + filePath +
+      '" ContentType="application/vnd.openxmlformats-officedocument.' +
+      (type === 'worksheet' ? 'spreadsheetml.worksheet' : 'presentationml.slide') + '+xml"/>';
+    parts['[Content_Types].xml'] = parts['[Content_Types].xml'].replace('</Types>', override + '</Types>');
+  }
+  if (format === 'xlsx') {
+    addRelated('xl/_rels/workbook.xml.rels', 'worksheets/sheet1.xml', 'xl/worksheets/sheet1.xml', 'worksheet',
+      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><v>42</v></c></row></sheetData></worksheet>');
+  }
+  if (format === 'pptx') {
+    addRelated('ppt/_rels/presentation.xml.rels', 'slides/slide1.xml', 'ppt/slides/slide1.xml', 'slide',
+      '<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld></p:sld>');
+  }
   const entries = [];
   const directory = [];
   let offset = 0;

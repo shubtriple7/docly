@@ -171,11 +171,21 @@ export class SessionManager {
   }
 
   async saveSession() {
-    const snapshot = this.getSessionSnapshot(true);
-    if (window.electronAPI && window.electronAPI.saveSession) {
-      await window.electronAPI.saveSession(snapshot);
-    } else {
-      localStorage.setItem('docly_session_journal', JSON.stringify(snapshot));
+    try {
+      const snapshot = this.getSessionSnapshot(true);
+      if (window.electronAPI?.saveSession) {
+        const result = await window.electronAPI.saveSession(snapshot);
+        if (!result?.success) throw new Error(result?.error || 'Recovery journal was not written');
+      } else {
+        localStorage.setItem('docly_session_journal', JSON.stringify(snapshot));
+      }
+      this.autosaveWarningShown = false;
+    } catch (error) {
+      if (!this.autosaveWarningShown) {
+        this.autosaveWarningShown = true;
+        console.warn('Recovery autosave failed:', error.message);
+        this.toasts?.show('Recovery could not save your session. Save your changes manually.', 'warning', 8000);
+      }
     }
   }
 

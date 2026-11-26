@@ -71,6 +71,13 @@ app.whenReady().then(async () => {
   })()`);
   assert.equal(restored, 'Review.pdf');
   console.log('PASS: workspace controls open and save native bytes, and the recovery prompt restores the canvas.');
+  saveTarget = path.join(profile, 'Keyboard Save As.pdf');
+  const saveAsHandled = await run(`window.dispatchEvent(new KeyboardEvent('keydown', {
+    key: 'S', ctrlKey: true, shiftKey: true, cancelable: true
+  }))`);
+  for (let n = 0; n < 60 && !fs.existsSync(saveTarget); n++) await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.equal(saveAsHandled, false, 'Ctrl+Shift+S is handled');
+  assert.deepEqual(fs.readFileSync(saveTarget), original, 'Save As writes a native copy');
   const zoom = await run(`(() => {
     const slider = document.getElementById('zoom-range-slider');
     slider.value = '125';

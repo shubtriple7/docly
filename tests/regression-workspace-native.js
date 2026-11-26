@@ -239,7 +239,13 @@ app.whenReady().then(async () => {
     response.setHeader('Content-Type', 'application/json');
     if (request.method === 'OPTIONS') response.writeHead(204).end();
     else if (request.url === '/api/tags') response.end(JSON.stringify({ models: [{ name: 'test-model' }] }));
-    else response.end(JSON.stringify({ response: 'Local generation works' }));
+    else if (request.url === '/api/generate') {
+      let body = '';
+      request.on('data', (chunk) => { body += chunk; });
+      request.on('end', () => {
+        if (JSON.parse(body).options?.num_gpu === 0) response.end(JSON.stringify({ response: 'Local generation works' }));
+      });
+    } else response.writeHead(404).end();
   });
   await new Promise((resolve) => ollama.listen(0, '127.0.0.1', resolve));
   try {
@@ -247,10 +253,11 @@ app.whenReady().then(async () => {
       const ai = window.docly.ai;
       ai.ollama.setBaseUrl('http://127.0.0.1:${ollama.address().port}');
       const status = await ai.checkOllamaStatus();
+      ai.ollama.timeoutMs = 150;
       const generated = status.online && await ai.ollama.generate({ model: ai.activeModel, prompt: 'Test' });
       return [status.state, generated];
     })()`);
-    assert.deepEqual(result, ['connected', 'Local generation works'], 'The desktop renderer reaches Ollama under its default origin policy');
+    assert.deepEqual(result, ['connected', 'Local generation works'], 'Desktop Ollama retries on CPU after generation stalls');
   } finally {
     ollama.close();
   }

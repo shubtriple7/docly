@@ -1,5 +1,5 @@
 /**
- * Docly — ONLYOFFICE Desktop Editors Engine (Modular ES Architecture)
+ * Docly â€” ONLYOFFICE Desktop Editors Engine (Modular ES Architecture)
  * Central Application Coordinator
  */
 
@@ -197,8 +197,29 @@ export class DoclyApp {
     console.log('Docly Modular Engine initialized successfully.');
   }
 
+  async startRevisionQuiz() {
+    const doc = this.getActiveDocument();
+    let contextText = '';
+    if (doc?.type === 'pdf') {
+      const docKey = this.study.getActiveDocKey();
+      const highlights = docKey ? this.study.getAllHighlights(docKey) : [];
+      contextText = highlights.map((h) => [h.text, h.note].filter(Boolean).join(' ')).join('\n\n').trim();
+      if (!contextText) contextText = (await this.extractActivePdfText(5)).text.trim();
+    } else if (doc?.type === 'docx') {
+      contextText = document.getElementById('active-document-body')?.innerText.trim() || '';
+    }
+    if (doc !== this.getActiveDocument()) return;
+    if (!contextText) {
+      this.toasts.show('Open a document with readable text or add a highlight to start a revision quiz.', 'info');
+      return;
+    }
+    this.toasts.show('Generating revision quiz...', 'info', 1500);
+    const questions = await this.quizEngine.generateQuestions({ contextText, questionType: 'mcq', count: 5 });
+    if (doc === this.getActiveDocument()) this.quizEngine.startInteractiveQuiz(questions, doc.title);
+  }
+
   registerCoreCommands() {
-    // ── FILE COMMANDS ──
+    // â”€â”€ FILE COMMANDS â”€â”€
     this.commands.register('file.new-doc', {
       name: 'New Document (DOCX)',
       category: 'File',
@@ -363,7 +384,7 @@ export class DoclyApp {
       }
     });
 
-    // ── EDIT & CLIPBOARD COMMANDS ──
+    // â”€â”€ EDIT & CLIPBOARD COMMANDS â”€â”€
     this.commands.register('edit.undo', {
       name: 'Undo',
       category: 'Edit',
@@ -498,7 +519,7 @@ export class DoclyApp {
       }
     });
 
-    // ── FONT FORMATTING COMMANDS ──
+    // â”€â”€ FONT FORMATTING COMMANDS â”€â”€
     this.commands.register('format.font-grow', {
       name: 'Increase Font Size',
       category: 'Format',
@@ -692,7 +713,7 @@ export class DoclyApp {
       }
     });
 
-    // ── INSERT COMMANDS ──
+    // â”€â”€ INSERT COMMANDS â”€â”€
     this.commands.register('insert.table', {
       name: 'Insert Table',
       category: 'Insert',
@@ -777,7 +798,7 @@ export class DoclyApp {
       }
     });
 
-    // ── LAYOUT COMMANDS ──
+    // â”€â”€ LAYOUT COMMANDS â”€â”€
     this.commands.register('layout.margins', {
       name: 'Page Margins',
       category: 'Layout',
@@ -851,7 +872,7 @@ export class DoclyApp {
       }
     });
 
-    // ── REVIEW COMMANDS ──
+    // â”€â”€ REVIEW COMMANDS â”€â”€
     this.commands.register('review.word-count', {
       name: 'Word Count Statistics',
       category: 'Review',
@@ -882,7 +903,7 @@ export class DoclyApp {
       }
     });
 
-    // ── VIEW COMMANDS ──
+    // â”€â”€ VIEW COMMANDS â”€â”€
     this.commands.register('view.pagelayout', {
       name: 'Page Layout View',
       category: 'View',
@@ -967,7 +988,7 @@ export class DoclyApp {
       }
     });
 
-    // ── PDF TOOLS COMMANDS ──
+    // â”€â”€ PDF TOOLS COMMANDS â”€â”€
     this.commands.register('pdf.mode-edit', {
       name: 'Edit PDF Text',
       category: 'PDF Tools',
@@ -1057,7 +1078,7 @@ export class DoclyApp {
     });
 
     this.commands.register('pdf.rotate-page', {
-      name: 'Rotate Page 90° Clockwise',
+      name: 'Rotate Page 90Â° Clockwise',
       category: 'PDF Tools',
       supportedTypes: ['pdf'],
       disabledReason: 'Only available in PDF mode',
@@ -1131,7 +1152,7 @@ export class DoclyApp {
       }
     });
 
-    // ── AI COMMANDS (Self-contained, non-blocking) ──
+    // â”€â”€ AI COMMANDS (Self-contained, non-blocking) â”€â”€
     this.commands.register('ai.toggle', {
       name: 'Toggle AI Assistant Drawer',
       category: 'AI',
@@ -1183,23 +1204,7 @@ export class DoclyApp {
     this.commands.register('ai.quiz', {
       name: 'Revision Quiz',
       category: 'AI',
-      run: async () => {
-        const doc = this.store.getState().documents.find((d) => d.id === this.store.getState().activeDocId);
-        const title = doc ? doc.title : 'Revision Quiz';
-        const highlights = this.study.getAllHighlights();
-        let contextText = highlights.length > 0 ?
-          highlights.map((h) => `${this.study.getTag(h.tag).label}: ${h.text}\nNote: ${h.note}`).join('\n\n') : '';
-        if (!contextText && doc && doc.type === 'pdf') {
-          const extracted = await this.extractActivePdfText(5);
-          contextText = extracted.text.slice(0, 4000);
-        }
-        if (!contextText) {
-          contextText = document.getElementById('active-document-body')?.innerText || 'Document study concepts and core definitions.';
-        }
-        this.toasts.show('Generating quiz...', 'info', 1500);
-        const questions = await this.quizEngine.generateQuestions({ contextText, questionType: 'mcq', count: 5 });
-        this.quizEngine.startInteractiveQuiz(questions, title);
-      }
+      run: () => this.startRevisionQuiz()
     });
 
     this.commands.register('ai.key-terms', {
@@ -1239,7 +1244,7 @@ export class DoclyApp {
       }
     });
 
-    // ── STUDY & REVISION COMMANDS ──
+    // â”€â”€ STUDY & REVISION COMMANDS â”€â”€
     this.commands.register('study.highlight-selection', {
       name: 'Highlight Selected Text',
       category: 'Study',
@@ -1262,23 +1267,7 @@ export class DoclyApp {
     this.commands.register('study.quiz-me', {
       name: 'Interactive Revision Quiz',
       category: 'Study',
-      run: async () => {
-        const doc = this.store.getState().documents.find((d) => d.id === this.store.getState().activeDocId);
-        const title = doc ? doc.title : 'Revision';
-        const highlights = this.study.getAllHighlights();
-        let contextText = highlights.length > 0 ?
-          highlights.map((h) => `${this.study.getTag(h.tag).label}: ${h.text}\nNote: ${h.note}`).join('\n\n') : '';
-        if (!contextText && doc && doc.type === 'pdf') {
-          const extracted = await this.extractActivePdfText(5);
-          contextText = extracted.text.slice(0, 4000);
-        }
-        if (!contextText) {
-          contextText = document.getElementById('active-document-body')?.innerText || 'Document concepts and architecture.';
-        }
-        this.toasts.show('Generating revision quiz...', 'info', 1500);
-        const questions = await this.quizEngine.generateQuestions({ contextText, questionType: 'mcq', count: 5 });
-        this.quizEngine.startInteractiveQuiz(questions, title);
-      }
+      run: () => this.startRevisionQuiz()
     });
 
     this.commands.register('study.past-papers', {
@@ -1345,7 +1334,7 @@ export class DoclyApp {
       }
     });
 
-    // ── PHASE 5: POLISH, SHORTCUTS, PREFERENCES & SESSION ──
+    // â”€â”€ PHASE 5: POLISH, SHORTCUTS, PREFERENCES & SESSION â”€â”€
     this.commands.register('help.shortcuts', {
       name: 'Keyboard Shortcuts Reference Screen',
       category: 'Help',
@@ -1446,7 +1435,7 @@ export class DoclyApp {
       this.settings.open();
     });
 
-    // ── HUB & FILE OPENING HANDLERS ──
+    // â”€â”€ HUB & FILE OPENING HANDLERS â”€â”€
     document.getElementById('hub-open-file-btn')?.addEventListener('click', (e) => {
       e.preventDefault();
       this.openFileDialogPrompt();
@@ -1474,7 +1463,7 @@ export class DoclyApp {
       });
     }
     this.eventBus.on('page:active', ({ page, total }) => {
-      document.getElementById('workspace-page-count').textContent = total ? page + ' / ' + total : 'Page —';
+      document.getElementById('workspace-page-count').textContent = total ? page + ' / ' + total : 'Page â€”';
       previousPage.disabled = page <= 1;
       nextPage.disabled = page >= total;
     });
@@ -1550,7 +1539,7 @@ export class DoclyApp {
       document.getElementById('editor-right-drawer')?.classList.add('hidden');
     });
 
-    // ── AI Assistant Drawer Interactions ──
+    // â”€â”€ AI Assistant Drawer Interactions â”€â”€
     this.ai.init(this.pdfViewer, this.study);
 
     const submitAiPrompt = async (promptText) => {
@@ -1761,7 +1750,7 @@ export class DoclyApp {
     this.hub.updateDocument(doc);
 
     // Update Window and Document Titles
-    document.title = `${doc.title} — Docly`;
+    document.title = `${doc.title} â€” Docly`;
     const infoTitle = document.getElementById('doc-info-title');
     const infoType = document.getElementById('doc-info-type');
     if (infoTitle) infoTitle.textContent = doc.title;

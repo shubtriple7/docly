@@ -244,8 +244,14 @@ app.whenReady().then(async () => {
     }
     openTarget = saveTarget;
     fileMenu.items.find((item) => item.label === 'Open Document...').click();
-    assert.equal(await waitFor(`window.docly.getActiveDocument()?.officeBytes &&
-      document.querySelector('#office-preview pre').textContent.includes('${marker}')`), true, 'Reopened ' + format);
+    assert.equal(await waitFor(`window.docly.getActiveDocument()?.title === 'Created.${format}'`), true);
+    assert.equal(await run(`(() => {
+      const d = window.docly;
+      if (d.getActiveDocument().officeBytes) return false;
+      return '${format}' === 'docx'
+        ? document.getElementById('active-document-body').textContent.includes('${marker}')
+        : d.sheetGrid.data.A1?.raw === '${marker}';
+    })()`), true, 'Reopened ' + format + ' remains editable');
   }
   assert.deepEqual(blockedSaves, [], 'New Office files save from the native File menu');
   const ollama = http.createServer((request, response) => {

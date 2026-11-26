@@ -82,8 +82,25 @@ export async function readOfficePreview(bytes, format) {
   const doc = await readXml(part);
   if (doc.documentElement.localName !== root) throw invalid();
   if (format === 'xlsx') {
-    return Array.from(doc.getElementsByTagNameNS('*', 'sheet'), (sheet) => sheet.getAttribute('name'))
-      .join('\n').slice(0, 200000);
+    const names = Array.from(doc.getElementsByTagNameNS('*', 'sheet'), (sheet) => sheet.getAttribute('name'));
+    // Docly creates single-sheet files with a conventional worksheet part.
+    // Preserve the sheet-name preview for workbooks with different layouts.
+    if (names.length === 1 && entries.has('xl/worksheets/sheet1.xml')) {
+      try {
+        const sheet = await readXml('xl/worksheets/sheet1.xml');
+        for (const cell of sheet.getElementsByTagNameNS('*', 'c')) {
+          const formula = cell.getElementsByTagNameNS('*', 'f')[0]?.textContent;
+          const text = cell.getElementsByTagNameNS('*', 't')[0]?.textContent;
+          const number = cell.getAttribute('t') !== 's' ? cell.getElementsByTagNameNS('*', 'v')[0]?.textContent : '';
+          const value = formula ? '=' + formula : text ?? number;
+          if (value) names.push(cell.getAttribute('r') + '  ' + value);
+          if (names.length >= 501) break;
+        }
+      } catch {
+        // Optional preview data does not affect the original package bytes.
+      }
+    }
+    return names.join('\n').slice(0, 200000);
   }
   if (format === 'pptx') {
     const slides = doc.getElementsByTagNameNS('*', 'sldId').length;

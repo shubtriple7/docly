@@ -12,6 +12,7 @@ import { ZoomController } from './viewer/zoom-controller.js';
 import { ThumbnailDrawer } from './viewer/thumbnail-drawer.js';
 import { PdfViewer } from './viewer/pdf-viewer.js';
 import { readOfficePreview } from './office/office-preview.js';
+import { writeOfficeDocument } from './office/office-writer.js';
 import { TextEngine } from './pdf-editor/text-engine.js';
 import { PdfExporter, hasDigitalSignature } from './exporter/pdf-exporter.js';
 import { StudyManager } from './study/study-manager.js';
@@ -172,10 +173,10 @@ export class DoclyApp {
     if (sheetMount) {
       this.sheetGrid = new SpreadsheetGrid(sheetMount);
       this.sheetGrid.init();
-      this.sheetGrid.onChange = () => {
+      this.sheetGrid.onChange = (editingCell) => {
         const doc = this.sheetDocument;
         if (doc) {
-          doc.sheetState = this.sheetGrid.getState();
+          doc.sheetState = this.sheetGrid.getState(editingCell);
           doc.isModified = true;
           this.eventBus.emit('doc:modified', doc);
         }
@@ -284,15 +285,17 @@ export class DoclyApp {
       shortcut: 'ctrl+s',
       run: async () => {
         const active = this.getActiveDocument();
-        if (!active || (!active.officeBytes && (active.type !== 'pdf' || !active.pdfBytes))) {
+        const editableOffice = ['docx', 'xlsx'].includes(active?.type) && !active.officeBytes;
+        if (!active || (!editableOffice && !active.officeBytes && (active.type !== 'pdf' || !active.pdfBytes))) {
           this.toasts.show('Open a supported file to use native Save.', 'warning');
           return;
         }
         try {
           const api = window.electronAPI;
           if (!api?.saveFileDialog || !api.saveFileBytes) {
-            if (active.officeBytes) {
-              this.downloadBlob(new Blob([active.officeBytes]), active.title);
+            if (active.officeBytes || editableOffice) {
+              const bytes = active.officeBytes || await writeOfficeDocument(active);
+              this.downloadBlob(new Blob([bytes]), active.title);
               return;
             }
             const bytes = await this.exporter.exportPdf();
@@ -301,12 +304,13 @@ export class DoclyApp {
           }
           const target = await api.saveFileDialog(active.title);
           if (!target || this.getActiveDocument() !== active) return;
-          const format = active.officeBytes ? active.type : 'pdf';
+          const format = active.type;
           if (!target.toLowerCase().endsWith('.' + format)) throw new Error(`Choose a filename with the .${format} extension`);
-          const bytes = active.officeBytes || await this.exporter.exportPdf(null, { download: false, preserveOriginal: true });
+          const bytes = active.officeBytes || (editableOffice ? await writeOfficeDocument(active) :
+            await this.exporter.exportPdf(null, { download: false, preserveOriginal: true }));
           if (!bytes) return;
           const result = await api.saveFileBytes(target, bytes);
-          if (!result.success) throw new Error(result.error || 'Could not write the PDF');
+          if (!result.success) throw new Error(result.error || 'Could not write the document');
           active.filePath = target;
           active.isModified = false;
           this.hub.recordRecent(active);

@@ -10,8 +10,10 @@ const profile = fs.mkdtempSync(path.join(root, 'workspace-native-'));
 const input = path.join(profile, 'Review.pdf');
 const output = path.join(profile, 'Review copy.pdf');
 app.setPath('userData', profile);
-dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [input] });
-dialog.showSaveDialog = async () => ({ canceled: false, filePath: output });
+let openTarget = input;
+dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [openTarget] });
+let saveTarget = output;
+dialog.showSaveDialog = async () => ({ canceled: false, filePath: saveTarget });
 require('../main.js');
 
 app.whenReady().then(async () => {
@@ -144,5 +146,35 @@ app.whenReady().then(async () => {
     return [saved.success, otherSheetIsEmpty, d.sheetGrid.data.A1?.raw, d.sheetGrid.data.B1?.raw, d.sheetGrid.data.B1?.value];
   })()`);
   assert.deepEqual(sheetRecovered, [true, true, '27', '=A1+3', 30], 'Spreadsheet edits belong to their tab and recover from disk');
+  const blockedSaves = [];
+  for (const [label, format] of formats.slice(0, 2)) {
+    const marker = 'Native ' + format + ' content';
+    saveTarget = path.join(profile, 'Created.' + format);
+    fileMenu.items.find((item) => item.label === label).click();
+    assert.equal(await waitFor(`window.docly.getActiveDocument()?.type === '${format}' && !window.docly.getActiveDocument()?.officeBytes`), true);
+    await run(`(() => {
+      if ('${format}' === 'docx') {
+        const body = document.getElementById('active-document-body');
+        body.textContent = '${marker}';
+        body.dispatchEvent(new Event('input', { bubbles: true }));
+      } else {
+        const cell = document.querySelector('.sheet-cell[data-coord="A1"]');
+        cell.focus();
+        cell.textContent = '${marker}';
+        cell.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    })()`);
+    fileMenu.items.find((item) => item.label === 'Save / Export Document').click();
+    for (let n = 0; n < 50 && !fs.existsSync(saveTarget); n++) await new Promise((resolve) => setTimeout(resolve, 25));
+    if (!fs.existsSync(saveTarget)) {
+      blockedSaves.push(format);
+      continue;
+    }
+    openTarget = saveTarget;
+    fileMenu.items.find((item) => item.label === 'Open Document...').click();
+    assert.equal(await waitFor(`window.docly.getActiveDocument()?.officeBytes &&
+      document.querySelector('#office-preview pre').textContent.includes('${marker}')`), true, 'Reopened ' + format);
+  }
+  assert.deepEqual(blockedSaves, [], 'New Office files save from the native File menu');
   app.exit(0);
 }).catch((error) => { console.error(error); app.exit(1); });

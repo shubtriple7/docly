@@ -126,3 +126,11 @@ Actual full-volume saves remain unverified. There is no disposable writable volu
 The 128 MiB disposable NTFS VHD test passed using the production Electron save IPC, with no filesystem errors injected. At 147,456 bytes free, the backup failed. At 5,390,336 bytes free, the backup committed and its original bytes matched, then the replacement failed. Both cases preserved the original, reported insufficient space, and left no temporary files. Freeing space allowed the retry to succeed and its complete replacement bytes matched. The elevated helper detached and removed the VHD after the test.
 
 This closes the remaining P1 full-volume verification. The external Office and signature and shape results are recorded in the preceding section.
+
+P2 red/green for d619eaf. Backstage Open originally called the picker but failed the registry binding assertion. Once bound to the shared command, one click opens the picker once and closes backstage. The targeted registry, contract, and native open/drop suites passed.
+
+### Release verification after P1 closure
+
+Application revision d619eaf passed 63/63 suites in each of three runs. Lint, the unsigned unpacked Windows build, both archive checks, six network-policy decisions, and five CSP expectations passed. The 200-page PDF reached its first canvas in 244 ms, with a 16.7 ms p95 frame interval and zero canvases after close. The hub sample found nine named buttons and 11 distinct positions over 12 Tab inputs.
+
+The 30-minute soak completed 388 cycles and 39 chat responses. Renderer working set ranged from 144,068 to 151,012 KiB, with zero closed-tab canvases in every sample.

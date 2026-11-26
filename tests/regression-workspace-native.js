@@ -127,5 +127,22 @@ app.whenReady().then(async () => {
       window.docly.getActiveDocument()?.type === '${type}' && ${ready}`)) failedFormats.push(label);
   }
   assert.deepEqual(failedFormats, [], 'Native File menu must open each editor');
+  const sheetRecovered = await run(`(async () => {
+    const d = window.docly;
+    d.commands.execute('file.new-sheet');
+    const sheet = d.getActiveDocument();
+    d.sheetGrid.setCellValue('A1', '27');
+    d.sheetGrid.setCellValue('B1', '=A1+3');
+    d.commands.execute('file.new-sheet');
+    const otherSheetIsEmpty = d.sheetGrid.data.A1 === undefined;
+    d.tabManager.switchDocument(sheet.id);
+    const saved = await electronAPI.saveSession(d.sessionManager.getSessionSnapshot());
+    const session = await electronAPI.getSession();
+    const source = session.documents.find((item) => item.id === sheet.id);
+    d.tabManager.closeDocument(sheet.id);
+    await d.sessionManager.restoreSession({ documents: [source], activeDocId: source.id });
+    return [saved.success, otherSheetIsEmpty, d.sheetGrid.data.A1?.raw, d.sheetGrid.data.B1?.raw, d.sheetGrid.data.B1?.value];
+  })()`);
+  assert.deepEqual(sheetRecovered, [true, true, '27', '=A1+3', 30], 'Spreadsheet edits belong to their tab and recover from disk');
   app.exit(0);
 }).catch((error) => { console.error(error); app.exit(1); });

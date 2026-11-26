@@ -172,6 +172,14 @@ export class DoclyApp {
     if (sheetMount) {
       this.sheetGrid = new SpreadsheetGrid(sheetMount);
       this.sheetGrid.init();
+      this.sheetGrid.onChange = () => {
+        const doc = this.sheetDocument;
+        if (doc) {
+          doc.sheetState = this.sheetGrid.getState();
+          doc.isModified = true;
+          this.eventBus.emit('doc:modified', doc);
+        }
+      };
     }
 
     const presMount = document.getElementById('presentation-mount');
@@ -1726,6 +1734,10 @@ export class DoclyApp {
     if (!doc) return;
 
     this.ocrEngine.dismissBanner();
+    const sheetDoc = doc.type === 'xlsx' && !doc.officeBytes ? doc : null;
+    if (sheetDoc && sheetDoc !== this.sheetDocument) this.sheetGrid?.loadState(sheetDoc.sheetState);
+    this.sheetDocument = sheetDoc;
+
 
     // Toggle stage containers
     const docxContainer = document.getElementById('docx-container');

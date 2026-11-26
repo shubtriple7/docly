@@ -57,11 +57,11 @@ export class DoclyApp {
     this.exporter = new PdfExporter(this.store, this.eventBus);
     this.study = new StudyManager(this.store, this.eventBus, this.toasts);
     this.revisionPanel = new RevisionPanel(this.study, this.store, this.eventBus, this.toasts);
-    this.quizEngine = new QuizEngine(this.store, this.eventBus, this.toasts);
+    this.ai = new AiRouter(this.eventBus);
+    this.quizEngine = new QuizEngine(this.store, this.eventBus, this.toasts, this.ai.ollama);
     this.pastPapers = new PastPaperAnalyzer(this.store, this.eventBus, this.toasts);
     this.studyTracker = new StudyTracker(this.store, this.eventBus, this.toasts);
     this.study.setPdfViewer(this.pdfViewer);
-    this.ai = new AiRouter(this.eventBus);
     this.sessionManager = new SessionManager(this.store, this.eventBus, this.toasts, this.tabManager);
     this.sessionManager.reopenDocument = (doc, bytes) =>
       this.openFileFromBytes(doc.title, bytes, null, doc.filePath, doc.edits, doc.formData, doc);

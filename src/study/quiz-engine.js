@@ -9,15 +9,16 @@
  * 5. Interactive Flashcard Reviewer with SM-2 spaced repetition grading (0-5 scale).
  */
 
+import { OllamaClient } from '../ai/ollama-client.js';
 import { globalStudyStore } from '../core/study-store.js';
 
 export class QuizEngine {
-  constructor(store, eventBus, toasts = null) {
+  constructor(store, eventBus, toasts = null, ollama = new OllamaClient()) {
     this.store = store;
     this.eventBus = eventBus;
     this.toasts = toasts;
 
-    this.ollamaHost = 'http://127.0.0.1:11434';
+    this.ollama = ollama;
     this.defaultModel = 'llama3.2';
     this.currentAbortController = null;
     this.lastGenerationSource = 'ai'; // 'ai' | 'basic'
@@ -182,52 +183,8 @@ ${generatedText.substring(0, 1500)}`;
     return this.defaultModel;
   }
 
-  async callOllamaApi(model, prompt, onChunk, signal) {
-    const res = await fetch(`${this.ollamaHost}/api/generate`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model,
-        prompt,
-        stream: true,
-        options: { temperature: 0.3 }
-      }),
-      signal
-    });
-
-    if (!res.ok) {
-      throw new Error(`Ollama HTTP Error: ${res.status} ${res.statusText}`);
-    }
-
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder('utf-8');
-    let fullText = '';
-    let buffer = '';
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop();
-
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-        try {
-          const parsed = JSON.parse(trimmed);
-          if (parsed.response) {
-            fullText += parsed.response;
-            if (typeof onChunk === 'function') {
-              onChunk(parsed.response, fullText);
-            }
-          }
-        } catch {}
-      }
-    }
-
-    return fullText;
+  callOllamaApi(model, prompt, onChunk, signal) {
+    return this.ollama.generate({ model, prompt, onChunk, signal, stream: true, options: { temperature: 0.3 } });
   }
 
   /**

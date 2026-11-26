@@ -514,6 +514,88 @@ ipcMain.handle('file:read-bytes', async (event, filePath) => {
   }
 });
 
+function libraryFolders() {
+  const filename = path.join(app.getPath('userData'), 'pdf-library-folders.json');
+  let folders = [];
+  try { folders = JSON.parse(fs.readFileSync(filename, 'utf8')); } catch {}
+  return { filename, folders: Array.isArray(folders) ? folders : [] };
+}
+
+ipcMain.handle('library:folders', (event) => {
+  requireDocumentFrame(event);
+  return libraryFolders().folders;
+});
+
+ipcMain.handle('library:add-folder', async (event) => {
+  requireDocumentFrame(event);
+  const selection = await dialog.showOpenDialog(mainWindow, { title: 'Add a folder to the PDF library', properties: ['openDirectory'] });
+  if (selection.canceled || !selection.filePaths[0]) return null;
+  const root = await fs.promises.realpath(selection.filePaths[0]);
+  const { filename, folders } = libraryFolders();
+  if (!folders.includes(root)) atomicWrite(filename, JSON.stringify([...folders, root]));
+  return root;
+});
+
+ipcMain.handle('library:forget-folder', (event, root) => {
+  requireDocumentFrame(event);
+  const { filename, folders } = libraryFolders();
+  atomicWrite(filename, JSON.stringify(folders.filter((folder) => folder !== root)));
+});
+
+async function requireLibraryFolder(event, root) {
+  requireDocumentFrame(event);
+  if (typeof root !== 'string' || !libraryFolders().folders.includes(root) || await fs.promises.realpath(root) !== root) {
+    throw new Error('Add the PDF folder again to access it.');
+  }
+}
+
+ipcMain.handle('library:scan', async (event, root) => {
+  await requireLibraryFolder(event, root);
+  const directories = [root];
+  const files = [];
+  let truncated = false;
+  for (const directory of directories) {
+    if (await fs.promises.realpath(directory) !== directory) continue;
+    const entries = await fs.promises.readdir(directory, { withFileTypes: true });
+    for (const entry of entries) {
+      const file = path.join(directory, entry.name);
+      if (entry.isDirectory()) {
+        if (directories.length < 2000) directories.push(file);
+        else truncated = true;
+      } else if (entry.isFile() && /\.pdf$/i.test(entry.name)) {
+        const stat = await fs.promises.stat(file);
+        if (files.length >= 2000) return { files, truncated: true };
+        files.push({ relative: path.relative(root, file), size: stat.size, modified: stat.mtimeMs });
+      }
+    }
+  }
+  return { files, truncated };
+});
+
+ipcMain.handle('library:read-pdf', async (event, { root, relative, open } = {}) => {
+  await requireLibraryFolder(event, root);
+  if (typeof relative !== 'string' || path.isAbsolute(relative) || !/\.pdf$/i.test(relative)) throw new Error('Choose a PDF in the library.');
+  const filePath = path.resolve(root, relative);
+  const inside = path.relative(root, filePath);
+  if (!inside || /^\.\.(?:[\\/]|$)/.test(inside) || path.isAbsolute(inside) || await fs.promises.realpath(filePath) !== filePath) {
+    throw new Error('The PDF has moved outside the chosen folder.');
+  }
+  const handle = await fs.promises.open(filePath, 'r');
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.size > MAX_DOCUMENT_BYTES) throw new Error('Unsupported document size or type.');
+    const buffer = Buffer.alloc(stat.size);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, offset, buffer.length - offset, offset);
+      if (!bytesRead) throw new Error('The file changed while being read. Refresh the library.');
+      offset += bytesRead;
+    }
+    if (open === true) authorizeRead(filePath);
+    return { filePath, fileName: path.basename(filePath), bytes: new Uint8Array(buffer) };
+  } finally { await handle.close(); }
+});
+
 // ── STUDY DATA ATOMIC PERSISTENCE (Electron userData JSON Store) ──
 const getStudyStorePaths = () => {
   const userDataDir = app.getPath('userData');

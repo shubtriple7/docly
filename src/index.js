@@ -14,6 +14,7 @@ import { PdfViewer } from './viewer/pdf-viewer.js';
 import { readOfficePreview } from './office/office-preview.js';
 import { writeOfficeDocument } from './office/office-writer.js';
 import { DocumentTools } from './ui/document-tools.js';
+import { ReadingLibrary } from './study/reading-library.js';
 import { TextEngine } from './pdf-editor/text-engine.js';
 import { PdfExporter, hasDigitalSignature } from './exporter/pdf-exporter.js';
 import { StudyManager } from './study/study-manager.js';
@@ -87,6 +88,7 @@ export class DoclyApp {
     this.thumbnails.setPageManager(this.pageManager);
     this.sheetGrid = null;
     this.documentTools = new DocumentTools(this);
+    this.readingLibrary = new ReadingLibrary(this);
     this.submitAiPrompt = null;
   }
 
@@ -379,6 +381,7 @@ export class DoclyApp {
           if (!result.success) throw new Error(result.error || 'Could not write the document');
           active.filePath = target;
           active.isModified = false;
+          if (this.readingLibrary.entry(active)) this.readingLibrary.queueSave();
           this.hub.recordRecent(active);
           const message = result.backupPath
             ? `Saved ${active.title}. Previous copy: ${result.backupPath}`
@@ -1800,6 +1803,9 @@ export class DoclyApp {
     this.eventBus.on('page:jump', (pageNum) => {
       this.pdfViewer.scrollToPage(pageNum);
     });
+    this.eventBus.on('page:active', ({ page }) => {
+      this.readingLibrary.visit(this.getActiveDocument(), page);
+    });
 
     // View changed requests
     this.eventBus.on('view:changed', (view) => {
@@ -1968,6 +1974,7 @@ export class DoclyApp {
       try {
         const loadedPdf = await this.pdfViewer.loadDocument(bytes.slice(0), password);
         if (!loadedPdf) return null;
+        await this.readingLibrary.opened(doc);
         let signed = false;
         if (!doc.sourceEncrypted) {
           try {

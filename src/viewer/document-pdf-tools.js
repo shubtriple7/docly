@@ -72,6 +72,18 @@ export async function startOfflineOcr(logger) {
   });
 }
 
+export async function searchablePageText(page, getWorker) {
+  const text = await pdfText(page);
+  if (text || !getWorker || !(await pdfHasImages(page))) return text;
+  const { canvas } = await renderPdfCanvas(page, 1800);
+  try {
+    const result = await (await getWorker()).recognize(canvas);
+    return (result.data.text || '').replace(/\s+/g, ' ').trim();
+  } finally {
+    canvas.width = 0;
+  }
+}
+
 export async function searchPdfFiles(files, query, { getWorker, signal, onProgress } = {}) {
   const target = query.toLowerCase().replace(/\s+/g, ' ').trim();
   const matches = [];
@@ -87,16 +99,7 @@ export async function searchPdfFiles(files, query, { getWorker, signal, onProgre
       for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
         signal?.throwIfAborted();
         const page = await pdf.getPage(pageNum);
-        let text = await pdfText(page);
-        if (!text && getWorker && await pdfHasImages(page)) {
-          const { canvas } = await renderPdfCanvas(page, 1800);
-          try {
-            const result = await (await getWorker()).recognize(canvas);
-            text = (result.data.text || '').replace(/\s+/g, ' ').trim();
-          } finally {
-            canvas.width = 0;
-          }
-        }
+        const text = await searchablePageText(page, getWorker);
         const position = text.toLowerCase().indexOf(target);
         if (position < 0) continue;
         matches.push({ file, pageNum, excerpt: text.slice(Math.max(0, position - 55), position + target.length + 90) });

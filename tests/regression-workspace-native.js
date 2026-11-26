@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { app, BrowserWindow, dialog } = require('electron');
+const { app, BrowserWindow, dialog, Menu } = require('electron');
 const { PDFDocument } = require('pdf-lib');
 
 const root = path.join(__dirname, '..', 'dist', 'test-artifacts');
@@ -113,5 +113,19 @@ app.whenReady().then(async () => {
     return [firstBlank, secondBlank, body.textContent.trim()];
   })()`);
   assert.deepEqual(blankTabs, [['', false], ['', false], 'First tab only'], 'New tabs start blank and retain their own content');
+  const fileMenu = Menu.getApplicationMenu().items.find((item) => item.label === 'File').submenu;
+  const formats = [
+    ['New Document (DOCX)', 'docx', '!document.getElementById("active-document-body").textContent.trim()'],
+    ['New Spreadsheet (XLSX)', 'xlsx', '!document.getElementById("spreadsheet-container").classList.contains("hidden")'],
+    ['New PDF Editor', 'pdf', 'document.querySelector("#pdf-page-1 canvas") && !document.getElementById("ocr-prompt-banner")']
+  ];
+  const failedFormats = [];
+  for (const [label, type, ready] of formats) {
+    const priorId = await run('window.docly.getActiveDocument().id');
+    fileMenu.items.find((item) => item.label === label).click();
+    if (!await waitFor(`window.docly.getActiveDocument()?.id !== ${priorId} &&
+      window.docly.getActiveDocument()?.type === '${type}' && ${ready}`)) failedFormats.push(label);
+  }
+  assert.deepEqual(failedFormats, [], 'Native File menu must open each editor');
   app.exit(0);
 }).catch((error) => { console.error(error); app.exit(1); });

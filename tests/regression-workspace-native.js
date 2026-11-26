@@ -69,5 +69,24 @@ app.whenReady().then(async () => {
   })()`);
   assert.equal(restored, 'Review.pdf');
   console.log('PASS: workspace controls open and save native bytes, and the recovery prompt restores the canvas.');
+  const warnings = await run(`(() => {
+    const d = window.docly;
+    const show = d.toasts.show;
+    let warnings = 0;
+    d.toasts.show = (message) => {
+      if (message.startsWith('Click any PDF text line')) warnings++;
+    };
+    try {
+      const picker = document.getElementById('highlight-color-picker');
+      picker.value = '#123456';
+      for (let i = 0; i < 10; i++) picker.dispatchEvent(new Event('input'));
+      const previewWarnings = warnings;
+      picker.dispatchEvent(new Event('change'));
+      return [previewWarnings, warnings];
+    } finally {
+      d.toasts.show = show;
+    }
+  })()`);
+  assert.deepEqual(warnings, [0, 1], 'Color preview stays quiet and the committed color shows one warning');
   app.exit(0);
 }).catch((error) => { console.error(error); app.exit(1); });

@@ -75,7 +75,7 @@ export class RibbonBar {
     // Text Color Picker
     const colorPicker = document.getElementById('font-color-picker');
     if (colorPicker) {
-      colorPicker.addEventListener('input', (e) => {
+      colorPicker.addEventListener('change', (e) => {
         this.commandRegistry.execute('format.text-color', { value: e.target.value });
         const line = document.getElementById('font-color-line');
         if (line) line.style.background = e.target.value;
@@ -85,7 +85,7 @@ export class RibbonBar {
     // Highlight Color Picker
     const bgPicker = document.getElementById('highlight-color-picker');
     if (bgPicker) {
-      bgPicker.addEventListener('input', (e) => {
+      bgPicker.addEventListener('change', (e) => {
         this.commandRegistry.execute('format.highlight-color', { value: e.target.value });
         const line = document.getElementById('hl-color-line');
         if (line) line.style.background = e.target.value;

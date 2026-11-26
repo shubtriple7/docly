@@ -161,6 +161,7 @@ export class SessionManager {
         signatures: doc.type === 'pdf' ? doc.signatures || {} : null,
         inkStrokes: doc.type === 'pdf' ? doc.inkStrokes || [] : null,
         formData: doc.type === 'pdf' ? doc.formData || {} : null,
+        sheetState: doc.type === 'xlsx' && !doc.officeBytes ? doc.sheetState : undefined,
         content: doc.type !== 'pdf' ? (doc.content || '') : null
       };
     });
@@ -292,7 +293,9 @@ export class SessionManager {
           doc = await this.reopenDocument(docData, bytes);
           if (!doc) throw new Error('Document could not be restored');
         } else {
-          doc = this.tabManager.createDocument(docData.type, docData.title, docData.content);
+          doc = this.tabManager.createDocument(docData.type, docData.title, docData.content, {
+            sheetState: docData.sheetState, filePath: docData.filePath
+          });
           doc.edits = docData.edits || {};
         }
         doc.scrollPos = docData.scrollPos || 0;

@@ -13,7 +13,7 @@
  */
 
 import { globalOllamaClient } from './ollama-client.js';
-import { DocumentIndexer } from './document-indexer.js';
+import { DocumentIndexer, tokenize } from './document-indexer.js';
 import { FloatingSelectionMenu } from './floating-menu.js';
 import { showInputModal } from '../ui/input-modal.js';
 
@@ -178,13 +178,23 @@ export class AiRouter {
     let relevantChunks = [];
 
     const indexer = this.indexer;
-    if (indexer.chunks.length > 0) {
-      relevantChunks = await indexer.search(prompt, 3);
+    if (!documentContext && indexer.chunks.length > 0) {
+      const matches = await indexer.search(prompt, 3);
       if (indexer !== this.indexer) return 'The active document changed.';
+      const query = new Set(tokenize(prompt));
+      relevantChunks = matches.filter((chunk) => {
+        const terms = new Set(tokenize(chunk.text));
+        const overlap = [...query].filter((term) => terms.has(term)).length;
+        return chunk.similarity >= 0.55 || (overlap > 0 && overlap / query.size >= 0.25);
+      });
       if (relevantChunks.length > 0) {
         contextPassages = relevantChunks
           .map((c) => `[p. ${c.pageNum}]: ${c.text}`)
           .join('\n\n');
+      } else {
+        const refusal = 'This topic is not covered in the document.';
+        onChunk?.(refusal, refusal);
+        return refusal;
       }
     }
 
@@ -229,6 +239,13 @@ Do NOT fabricate citations. Use concise, clear explanations.`;
         }
       });
 
+      const pageRefs = (text) => Array.from(text.matchAll(/\[(?:Page|p\.?)\s*(\d+)\]/gi),
+        (match) => Number(match[1]));
+      const sources = new Set([...chunks.map((chunk) => chunk.pageNum), ...pageRefs(contextPassages)]);
+      const citations = pageRefs(response);
+      if (sources.size && (!citations.length || citations.some((page) => !sources.has(page)))) {
+        return await this.synthesizeOffline(prompt, contextPassages, onChunk, chunks);
+      }
       return response;
     } catch (err) {
       if (err.name === 'AbortError') {
@@ -245,20 +262,25 @@ Do NOT fabricate citations. Use concise, clear explanations.`;
 
   async synthesizeOffline(prompt, docContext, onChunk = null, chunks = []) {
     const clean = prompt.toLowerCase();
-    let text = '';
-
-    // If query asks about something clearly not in context
-    if (clean.includes('quantum') && !docContext.toLowerCase().includes('quantum')) {
-      text = `This topic is not covered in the document. Please refer to document sections covering networking and protocols.`;
-    } else if (clean.includes('summarize') || clean.includes('summary')) {
-      text = `Executive Summary:\n- [p. 1]: Architecture overview, TCP 3-way handshake sequence, and congestion window progression.\n- [p. 1]: Distance Vector routing and Bellman-Ford count-to-infinity mitigation.\n- [p. 2]: Transport layer reliability, cyclic redundancy check (CRC), and encryption state recovery.`;
-    } else if (clean.includes('exam') || clean.includes('question')) {
-      text = `Likely Exam Revision Questions:\n1. [p. 1] Explain the TCP 3-way handshake mechanism with sequence timing diagram. [5 Marks]\n2. [p. 1] Differentiate Distance Vector and Link State routing protocols with examples. [5 Marks]\n3. [p. 2] Detail Cyclic Redundancy Check (CRC) error detection with generator polynomial. [10M]`;
-    } else if (clean.includes('term') || clean.includes('define') || clean.includes('glossary')) {
-      text = `Key Document Terms & Definitions:\n- TCP 3-Way Handshake [p. 1]: The connection establishment sequence exchanging SYN, SYN-ACK, and ACK packets.\n- Congestion Window (cwnd) [p. 1]: The maximum amount of unacknowledged data a sender can transmit before receiving an ACK.\n- Split Horizon [p. 1]: A routing algorithm loop-prevention technique that prevents advertising routes back to their source.`;
-    } else {
-      const topPage = chunks && chunks[0] ? chunks[0].pageNum : 1;
-      text = `Based on document context from [p. ${topPage}], key transport layer mechanisms provide reliable in-order stream delivery, flow control, and adaptive congestion avoidance.`;
+    const sections = [...docContext.matchAll(/\[p\.\s*(\d+)\]\s*:?\s*([^]*?)(?=\[p\.\s*\d+\]|$)/g)];
+    const passages = chunks.length ? chunks : sections.map((section) => ({
+      pageNum: Number(section[1]), text: section[2]
+    }));
+    if (!passages.length && docContext.trim()) passages.push({ text: docContext });
+    const excerpts = passages.slice(0, 5).map((passage) => {
+      const content = passage.text.trim().replace(/\s+/g, ' ').slice(0, 240);
+      return { content, citation: passage.pageNum ? '[p. ' + passage.pageNum + '] ' : '' };
+    }).filter((entry) => entry.content);
+    let text = 'This topic is not covered in the document.';
+    if (excerpts.length) {
+      if (/exam|quiz/.test(clean)) {
+        text = 'Document Revision Questions\n' + excerpts.map(({ citation, content }, index) =>
+          (index + 1) + '. ' + citation + 'Explain the idea in this excerpt in your own words. [5 Marks]\n“' + content + '”').join('\n');
+      } else {
+        const heading = /summar|summary/.test(clean) ? 'Summary excerpts' :
+          /term|glossary|define/.test(clean) ? 'Key passages' : 'Relevant document excerpts';
+        text = heading + '\n' + excerpts.map(({ citation, content }) => '- ' + citation + content).join('\n');
+      }
     }
 
     if (onChunk) {
@@ -292,14 +314,14 @@ Do NOT fabricate citations. Use concise, clear explanations.`;
       if (!p.text || p.text.trim().length === 0) continue;
 
       if (onProgress) onProgress({ stage: 'map', page: p.pageNum, total: pages.length });
-      const prompt = `Provide a concise 2-sentence summary of Page ${p.pageNum}:\n${p.text.slice(0, 2000)}`;
-      const summary = await this.ask(prompt);
+      const prompt = 'Provide a concise two-sentence summary of the supplied page.';
+      const summary = await this.ask(prompt, `[p. ${p.pageNum}]: ${p.text.slice(0, 2000)}`);
       pageSummaries.push(`Page ${p.pageNum}: ${summary.trim()}`);
     }
 
     if (onProgress) onProgress({ stage: 'reduce', page: pages.length, total: pages.length });
-    const reducePrompt = `Combine these page summaries into a cohesive, structured Executive Summary with bullet points:\n\n${pageSummaries.join('\n')}`;
-    return await this.ask(reducePrompt);
+    const reducePrompt = 'Combine these page summaries into a structured Executive Summary with bullet points.';
+    return await this.ask(reducePrompt, pageSummaries.join('\n'));
   }
 
   async extractKeyTerms(pages = []) {
@@ -311,7 +333,11 @@ Do NOT fabricate citations. Use concise, clear explanations.`;
   async generateLikelyExamQuestions(pages = []) {
     const combined = pages.map((p) => `[p. ${p.pageNum}] ${p.text}`).join('\n\n').slice(0, 6000);
     const prompt = `Based on this document, generate 5 high-yield university exam questions. Include 5-mark and 10-mark questions with marking scheme points and source page citations [p. X].`;
-    return await this.ask(prompt, combined);
+    const answer = await this.ask(prompt, combined);
+    if (/[?？]|\b(?:Explain|Describe|Compare|Discuss|Define)\b/i.test(answer)) {
+      return 'Document Revision Questions\n' + answer;
+    }
+    return await this.synthesizeOffline(prompt, combined);
   }
 
   // ──────────────────────────────────────────────────────────────────

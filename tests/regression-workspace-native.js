@@ -239,6 +239,7 @@ app.whenReady().then(async () => {
     response.setHeader('Content-Type', 'application/json');
     if (request.method === 'OPTIONS') response.writeHead(204).end();
     else if (request.url === '/api/tags') response.end(JSON.stringify({ models: [{ name: 'test-model' }] }));
+    else if (request.url === '/api/chat') response.end(JSON.stringify({ message: { content: 'Unrelated sample answer.' } }));
     else if (request.url === '/api/generate') {
       let body = '';
       request.on('data', (chunk) => { body += chunk; });
@@ -258,6 +259,10 @@ app.whenReady().then(async () => {
       return [status.state, generated];
     })()`);
     assert.deepEqual(result, ['connected', 'Local generation works'], 'Desktop Ollama retries on CPU after generation stalls');
+    const answer = await run(`window.docly.ai.askOllama('How is the harvest protected?',
+      '[p. 7]: The orchard protects its apples using wooden crates.', null,
+      [{ pageNum: 7, text: 'The orchard protects its apples using wooden crates.' }])`);
+    assert.match(answer, /\[p\. 7\].*wooden crates/s, 'An uncited model reply falls back to the matching document excerpt');
   } finally {
     ollama.close();
   }

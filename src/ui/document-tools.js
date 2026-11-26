@@ -121,11 +121,12 @@ export class DocumentTools {
     const columns = element('div', '', parent);
     columns.className = 'document-tools-compare';
     const compare = button('Show comparison', parent, () => this.run(async (signal) => {
-      if (!left.files[0] || !right.files[0]) throw new Error('Choose both revisions first.');
+      const revisions = [left.files[0], right.files[0]];
+      if (revisions.some((file) => !file)) throw new Error('Choose both revisions first.');
       status.textContent = 'Loading comparison…';
       const tasks = [];
       try {
-        for (const input of [left, right]) tasks.push(openPdf(await readPdfFile(input.files[0])));
+        for (const file of revisions) tasks.push(openPdf(await readPdfFile(file)));
         const pdfs = await Promise.all(tasks.map((task) => task.promise));
         index.max = Math.max(...pdfs.map((pdf) => pdf.numPages));
         const pageNum = Math.min(Number(index.max), Math.max(1, Math.trunc(Number(index.value)) || 1));
@@ -136,9 +137,9 @@ export class DocumentTools {
         const diff = compareWords(...texts);
         signal.throwIfAborted();
         columns.replaceChildren();
-        const panels = [left, right].map((input, side) => {
+        const panels = revisions.map((file, side) => {
           const panel = element('article', '', columns);
-          element('h4', input.files[0].name, panel);
+          element('h4', file.name, panel);
           if (previews[side]) panel.appendChild(previews[side].canvas);
           else element('p', 'This revision has no page ' + pageNum + '.', panel);
           const excerpt = element('p', '', panel);

@@ -278,7 +278,7 @@ app.whenReady().then(async () => {
     // -----------------------------------------------------------------
     const deadButtonsAudit = await win.webContents.executeJavaScript(`
       (() => {
-        const ribbonButtons = Array.from(document.querySelectorAll('.ribbon-btn, .qa-btn, .file-menu-item, .export-card'));
+        const ribbonButtons = Array.from(document.querySelectorAll('.ribbon-btn, .qa-btn, .file-menu-item, .export-card, [data-command]'));
         const deadButtons = [];
 
         ribbonButtons.forEach(btn => {

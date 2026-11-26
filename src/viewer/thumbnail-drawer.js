@@ -62,6 +62,9 @@ export class ThumbnailDrawer {
 
   clear() {
     this.cache.clear();
+    this.totalPages = 0;
+    this.activePageNum = 1;
+    this.eventBus.emit('page:active', { page: 1, total: 0 });
     if (this.container) {
       this.container.innerHTML = '';
     }
@@ -69,6 +72,7 @@ export class ThumbnailDrawer {
 
   setTotalPages(total) {
     this.totalPages = total;
+    this.setActivePage(1);
   }
 
   async renderThumbnail(page, pageNum) {
@@ -224,6 +228,7 @@ export class ThumbnailDrawer {
 
   setActivePage(pageNum) {
     this.activePageNum = pageNum;
+    this.eventBus.emit('page:active', { page: pageNum, total: this.totalPages });
     if (!this.container) return;
 
     this.container.querySelectorAll('.thumb-item').forEach((el) => {

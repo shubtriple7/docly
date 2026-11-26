@@ -134,3 +134,11 @@ P2 red/green for d619eaf. Backstage Open originally called the picker but failed
 Application revision d619eaf passed 63/63 suites in each of three runs. Lint, the unsigned unpacked Windows build, both archive checks, six network-policy decisions, and five CSP expectations passed. The 200-page PDF reached its first canvas in 244 ms, with a 16.7 ms p95 frame interval and zero canvases after close. The hub sample found nine named buttons and 11 distinct positions over 12 Tab inputs.
 
 The 30-minute soak completed 388 cycles and 39 chat responses. Renderer working set ranged from 144,068 to 151,012 KiB, with zero closed-tab canvases in every sample.
+
+## P2 Framer workspace in Electron
+
+The local Home and editor now use the Framer layout. The file library shows real recent files, with search, PDF and Office filters, and local stars. The reader uses the existing document renderer and native commands for Save, page navigation, zoom, and recovery. The uploaded logo files remain separate.
+
+The new end-to-end test initially failed because the Electron window had no file library. It now opens a native PDF through the new controls, filters and stars the recent file, changes page, saves an unchanged copy through Electron IPC, and restores the saved document and canvas from the journal. The picker/drop, Office round-trip, abrupt PDF crash and journal-backup tests also passed. Both reviewed visual baselines were updated for the new layout. Their existing thresholds matched at 0.00% on rerun.
+
+Final verification passed 64/64 suites, lint, the unsigned Windows build, both archive checks, and the network and CSP probes. The accessibility probe found 13 named Home buttons and 12 distinct keyboard stops. The 200-page PDF reached its first canvas in 315 ms, with zero canvases after close. The desktop and compact screenshots were reviewed in Electron.

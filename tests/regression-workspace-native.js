@@ -1,0 +1,73 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { app, BrowserWindow, dialog } = require('electron');
+const { PDFDocument } = require('pdf-lib');
+
+const root = path.join(__dirname, '..', 'dist', 'test-artifacts');
+fs.mkdirSync(root, { recursive: true });
+const profile = fs.mkdtempSync(path.join(root, 'workspace-native-'));
+const input = path.join(profile, 'Review.pdf');
+const output = path.join(profile, 'Review copy.pdf');
+app.setPath('userData', profile);
+dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [input] });
+dialog.showSaveDialog = async () => ({ canceled: false, filePath: output });
+require('../main.js');
+
+app.whenReady().then(async () => {
+  const pdf = await PDFDocument.create();
+  pdf.addPage().drawText('Workspace fixture');
+  pdf.addPage().drawText('Second page');
+  const original = Buffer.from(await pdf.save());
+  fs.writeFileSync(input, original);
+  const win = BrowserWindow.getAllWindows()[0];
+  win.webContents.setBackgroundThrottling(false);
+  if (win.webContents.isLoading()) await new Promise((resolve) => win.webContents.once('did-finish-load', resolve));
+  const run = (script) => win.webContents.executeJavaScript(script);
+  const waitFor = (condition) => run(`(async () => {
+    for (let i = 0; i < 160; i++) {
+      if (${condition}) return true;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    return false;
+  })()`);
+  assert.equal(await run('!!document.querySelector(".workspace-library")'), true, 'The workspace must present a file library');
+  await run('document.getElementById("hub-open-file-btn").click()');
+  assert.equal(await waitFor('window.docly.getActiveDocument()?.title === "Review.pdf" && document.querySelector("#pdf-page-1 canvas")'), true);
+  assert.equal(await run('document.getElementById("workspace-document-title").textContent'), 'Review.pdf');
+  assert.equal(await run('document.getElementById("workspace-page-count").textContent'), '1 / 2');
+  await run('document.getElementById("workspace-page-next").click()');
+  assert.equal(await waitFor('document.getElementById("workspace-page-count").textContent === "2 / 2"'), true);
+  assert.equal(await run(`(() => {
+    document.getElementById('workspace-star-btn').click();
+    window.docly.showHub();
+    document.querySelector('[data-workspace-view="starred"]').click();
+    const exists = document.querySelector('#hub-recent-tbody .workspace-file')?.title === 'Review.pdf';
+    document.querySelector('#hub-view [data-workspace-filter="office"]').click();
+    const filtered = !document.querySelector('#hub-recent-tbody .workspace-file');
+    window.docly.showEditor();
+    return exists && filtered;
+  })()`), true);
+  await run('document.getElementById("workspace-save-btn").click()');
+  for (let n = 0; n < 160 && !fs.existsSync(output); n++) await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.deepEqual(fs.readFileSync(output), original);
+  const restored = await run(`(async () => {
+    const d = window.docly;
+    const doc = d.getActiveDocument();
+    const snapshot = await electronAPI.saveSession(d.sessionManager.getSessionSnapshot());
+    const stored = await electronAPI.getSession();
+    d.tabManager.closeDocument(doc.id);
+    d.sessionManager.showRecoveryPrompt(stored);
+    document.getElementById('session-recover-btn').click();
+    for (let i = 0; i < 160; i++) {
+      if (d.getActiveDocument()?.filePath === doc.filePath && document.querySelector('#pdf-page-1 canvas')) {
+        return snapshot.success && document.getElementById('workspace-document-title').textContent;
+      }
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    return false;
+  })()`);
+  assert.equal(restored, 'Review.pdf');
+  console.log('PASS: workspace controls open and save native bytes, and the recovery prompt restores the canvas.');
+  app.exit(0);
+}).catch((error) => { console.error(error); app.exit(1); });

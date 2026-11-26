@@ -1376,7 +1376,8 @@ export class DoclyApp {
       name: 'Restore Previous Session Tabs & Edits',
       category: 'File',
       run: async () => {
-        await this.sessionManager.checkCrashRecovery();
+        const available = await this.sessionManager.checkCrashRecovery();
+        if (!available) this.toasts.show('No session is available to restore.', 'info');
       }
     });
 
@@ -1451,9 +1452,34 @@ export class DoclyApp {
       this.openFileDialogPrompt();
     });
 
-    document.getElementById('hub-browse-computer-btn')?.addEventListener('click', (e) => {
-      e.preventDefault();
-      this.openFileDialogPrompt();
+    this.commands.bindButton('hub-open-file-btn', 'file.open');
+    this.commands.bindButton('hub-browse-computer-btn', 'file.open');
+    this.commands.bindButton('workspace-restore-btn', 'file.restore-session');
+    this.commands.bindButton('workspace-save-btn', 'file.save');
+    this.commands.bindButton('workspace-zoom-out', 'view.zoom-out');
+    this.commands.bindButton('workspace-zoom-in', 'view.zoom-in');
+    this.commands.bindButton('workspace-zoom-reset', 'view.zoom-100');
+    const createCommands = { docx: 'file.new-doc', xlsx: 'file.new-sheet', pptx: 'file.new-pres', pdf: 'file.new-pdf' };
+    document.querySelectorAll('#hub-view [data-create-type]').forEach((button) => {
+      this.commands.bindButton(button, createCommands[button.dataset.createType]);
+    });
+    const previousPage = document.getElementById('workspace-page-prev');
+    const nextPage = document.getElementById('workspace-page-next');
+    for (const [button, offset] of [[previousPage, -1], [nextPage, 1]]) {
+      button.addEventListener('click', () => {
+        const page = this.thumbnails.activePageNum + offset;
+        if (page < 1 || page > this.thumbnails.totalPages) return;
+        this.thumbnails.setActivePage(page);
+        this.eventBus.emit('page:jump', page);
+      });
+    }
+    this.eventBus.on('page:active', ({ page, total }) => {
+      document.getElementById('workspace-page-count').textContent = total ? page + ' / ' + total : 'Page —';
+      previousPage.disabled = page <= 1;
+      nextPage.disabled = page >= total;
+    });
+    this.eventBus.on('zoom:changed', ({ zoomLevel }) => {
+      document.getElementById('workspace-zoom-reset').textContent = zoomLevel + '%';
     });
 
     this.commands.bindButton('btn-file-tab-open', 'file.open');
@@ -1731,6 +1757,8 @@ export class DoclyApp {
     } else {
       if (!importedOffice && docxContainer) docxContainer.classList.remove('hidden');
     }
+
+    this.hub.updateDocument(doc);
 
     // Update Window and Document Titles
     document.title = `${doc.title} — Docly`;

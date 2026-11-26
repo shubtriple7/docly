@@ -117,7 +117,8 @@ export class SessionManager {
   }
 
   setAutosaveInterval(seconds) {
-    this.intervalSeconds = Number(seconds) || 30;
+    const interval = Number(seconds);
+    this.intervalSeconds = seconds !== null && seconds !== '' && Number.isFinite(interval) && interval >= 0 ? interval : 30;
     this.isAutosaveEnabled = this.intervalSeconds > 0;
     this.startAutosaveLoop();
   }
@@ -272,14 +273,15 @@ export class SessionManager {
     this.modal.style.display = 'flex';
   }
 
-  async restoreSession(session) {
+  async restoreSession(session, { preserveOrder = false } = {}) {
     if (!session || !Array.isArray(session.documents)) return;
 
     let restoredCount = 0;
     let failures = 0;
-    const source = [...session.documents].sort((a, b) =>
-      Number(a.id === session.activeDocId) - Number(b.id === session.activeDocId)
-    );
+    let active = null;
+    const source = [...session.documents];
+    if (!preserveOrder) source.sort((a, b) =>
+      Number(a.id === session.activeDocId) - Number(b.id === session.activeDocId));
     for (const docData of source) {
       try {
         let doc;
@@ -300,7 +302,9 @@ export class SessionManager {
         }
         doc.scrollPos = docData.scrollPos || 0;
         doc.zoomLevel = docData.zoomLevel || 100;
+        doc.workspacePage = docData.workspacePage || null;
         doc.isModified = Boolean(docData.isModified);
+        if (docData.id === session.activeDocId) active = doc;
         restoredCount++;
       } catch (error) {
         console.warn('Failed to recover document:', error.message);
@@ -308,6 +312,7 @@ export class SessionManager {
       }
     }
 
+    if (preserveOrder && active) this.tabManager.switchDocument(active.id);
     if (!failures) await this.saveSession();
     const notice = failures
       ? `Restored ${restoredCount} document(s). ${failures} could not be recovered. Reopen the original files if available.`

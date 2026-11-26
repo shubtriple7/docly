@@ -3,8 +3,10 @@ import { compareWords, openPdf, pdfText, readPdfFile, renderPdfCanvas, searchPdf
 import { element, button, field } from './document-tool-controls.js';
 import { dashboard, bookmarks, notes, library, organizer } from './study-tools.js';
 import { ankiStudySet } from '../study/reading-library.js';
+import { backup, workspaces, packet, weakSpots } from './portable-tools.js';
+import { readAloud } from './read-aloud.js';
 
-const additionalViews = { dashboard, bookmarks, notes, library, organizer };
+const additionalViews = { dashboard, bookmarks, notes, library, organizer, backup, workspaces, packet, readAloud, weakSpots };
 
 const tools = {
   dashboard: 'Study dashboard',
@@ -13,6 +15,11 @@ const tools = {
   library: 'Offline library',
   organizer: 'Page organizer',
   history: 'Recovery history',
+  backup: 'Library backup',
+  workspaces: 'Saved workspaces',
+  packet: 'PDF review packet',
+  readAloud: 'Read aloud',
+  weakSpots: 'Study weak spots',
   compare: 'Compare PDFs',
   search: 'Search PDF folder',
   study: 'Study sets',
@@ -275,10 +282,11 @@ export class DocumentTools {
   async openStudySource(source) {
     const app = this.app;
     let document = app.openDocuments.find((doc) => doc.fingerprint === source.fingerprint);
+    const filePath = app.readingLibrary.get(source.fingerprint)?.filePath || source.filePath;
     if (document) app.tabManager.switchDocument(document.id);
-    else if (source.filePath) {
-      const file = await window.electronAPI?.readFileBytes(source.filePath);
-      if (file?.bytes) document = await app.openFileFromBytes(source.title, new Uint8Array(file.bytes), null, source.filePath);
+    else if (filePath) {
+      const file = await window.electronAPI?.readFileBytes(filePath);
+      if (file?.bytes) document = await app.openFileFromBytes(source.title, new Uint8Array(file.bytes), null, filePath);
     }
     if (document && !document.fingerprint) await app.study.loadHighlightsForDocument(document);
     if (!document || document.fingerprint !== source.fingerprint) {

@@ -2480,3 +2480,62 @@ button.disabled,
 .document-tools-page-controls { display: flex; gap: 5px; }
 .document-tools-page-controls button { min-width: 36px; min-height: 31px; }
 .document-tools-dialog .document-tools-workspace section { padding: 2px 2px 3px; }
+
+.document-tools-dialog .document-tools-workspace nav {
+  max-height: min(63vh, 520px);
+  flex-wrap: nowrap;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+.document-tools-dialog .document-tools-workspace nav > button { flex: 0 0 auto; }
+.document-tools-rows { --document-tools-value-width: 4.5ch; }
+.document-tools-rows > div { grid-template-columns: minmax(0, 1fr) var(--document-tools-value-width) minmax(108px, auto); }
+.document-tools-rows strong { white-space: nowrap; }
+.portable-workspace-list, .portable-packet-findings {
+  list-style: none;
+  padding-left: 0 !important;
+  border-top: 1px solid var(--workspace-line, #dadcd7);
+}
+.portable-workspace-list li, .portable-packet-findings li {
+  padding: 12px 0;
+  margin-block: 0;
+  border-bottom: 1px solid var(--workspace-line, #dadcd7);
+}
+.portable-workspace-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.portable-workspace-list li p { margin: 4px 0 0; }
+.portable-packet-findings { max-height: 33vh; overflow: auto; }
+.portable-packet-findings li label {
+  display: flex;
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: 9px;
+  max-width: none;
+}
+.portable-packet-findings li p { margin: 6px 0 3px 25px; }
+.read-aloud-transcript {
+  min-height: 100px;
+  max-height: 37vh;
+  overflow: auto;
+  padding: 14px;
+  line-height: 1.8;
+  border: 1px solid var(--workspace-line, #dadcd7);
+}
+.read-aloud-transcript [aria-current="true"] {
+  background: #d8eddf;
+  color: #173523;
+  border-radius: 3px;
+  box-decoration-break: clone;
+  padding: 2px 3px;
+}
+@media (max-width: 730px) {
+  .document-tools-dialog .document-tools-workspace nav { max-height: none; overflow-x: auto; overflow-y: hidden; scrollbar-gutter: auto; }
+  .portable-workspace-list li { flex-direction: column; }
+}

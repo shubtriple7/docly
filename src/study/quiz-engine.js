@@ -724,6 +724,10 @@ ${generatedText.substring(0, 1500)}`;
     if (!card) return null;
 
     const q = Math.max(0, Math.min(5, Math.round(Number(grade))));
+    const previous = Number.isInteger(card.lastGrade) ? 1 : 0;
+    const stats = card.reviewStats ??= { attempts: previous, missed: previous && card.lastGrade < 3 ? 1 : 0 };
+    stats.attempts++;
+    if (q < 3) stats.missed++;
     card.lastGrade = q;
 
     if (q >= 3) {

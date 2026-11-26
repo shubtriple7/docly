@@ -421,12 +421,58 @@ ipcMain.handle('dialog:save-document', async (event, defaultName) => {
   return authorizeSave(event, res);
 });
 
+ipcMain.handle('dialog:save-library-backup', async (event) => {
+  requireDocumentFrame(event);
+  const selection = await dialog.showSaveDialog(mainWindow, {
+    title: 'Save Docly library backup',
+    defaultPath: 'Docly-library-backup.json',
+    filters: [{ name: 'Docly library backup', extensions: ['json'] }]
+  });
+  if (!selection.canceled && !/\.json$/i.test(selection.filePath || '')) throw new Error('Choose a .json filename.');
+  return authorizeSave(event, selection);
+});
+
 ipcMain.handle('document:print', (event) => {
   requireDocumentFrame(event);
   return new Promise((resolve) => {
     event.sender.print({ silent: false, printBackground: true }, (success, error) => {
       resolve({ success, error });
     });
+  });
+});
+
+let activeReadAloudJobs = 0;
+ipcMain.handle('speech:synthesize-reading', (event, { text, speed } = {}) => {
+  requireDocumentFrame(event);
+  if (process.platform !== 'win32') return null;
+  if (typeof text !== 'string' || !text.trim() || text.length > 750 ||
+      !Number.isFinite(speed) || speed < 0.6 || speed > 1.8) throw new Error('Invalid read aloud request.');
+  if (activeReadAloudJobs >= 3) throw new Error('The local reader is busy. Try again in a moment.');
+  const shell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const script = [
+    "$ErrorActionPreference='Stop'",
+    'Add-Type -AssemblyName System.Speech',
+    '$inputStream=[IO.StreamReader]::new([Console]::OpenStandardInput(),[Text.Encoding]::UTF8)',
+    '$request=$inputStream.ReadToEnd() | ConvertFrom-Json',
+    '$voice=New-Object System.Speech.Synthesis.SpeechSynthesizer',
+    '$wave=[IO.MemoryStream]::new()',
+    'try { $voice.Rate=[int]$request.rate; $voice.SetOutputToWaveStream($wave); $voice.Speak([string]$request.text);',
+    '$bytes=$wave.ToArray(); [Console]::OpenStandardOutput().Write($bytes,0,$bytes.Length) }',
+    'finally { $voice.Dispose(); $wave.Dispose(); $inputStream.Dispose() }'
+  ].join('; ').replace('}; finally', '} finally').replace('; finally', ' finally');
+  const { execFile } = require('node:child_process');
+  activeReadAloudJobs++;
+  return new Promise((resolve, reject) => {
+    const child = execFile(shell, ['-NoProfile', '-NonInteractive', '-Command', script], {
+      windowsHide: true, encoding: 'buffer', timeout: 60000, maxBuffer: 8 * 1024 * 1024
+    }, (error, output) => {
+      activeReadAloudJobs--;
+      if (error || output?.subarray(0, 4).toString('ascii') !== 'RIFF') {
+        reject(new Error('Windows could not generate speech using its installed voice.'));
+      } else resolve(new Uint8Array(output));
+    });
+    child.stdin.on('error', () => {});
+    child.stdin.end(JSON.stringify({ text, rate: Math.round(6 * Math.log2(speed)) }), 'utf8');
   });
 });
 

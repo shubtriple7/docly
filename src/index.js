@@ -1628,6 +1628,12 @@ export class DoclyApp {
           case 'new-doc':
             this.commands.execute('file.new-doc');
             break;
+          case 'new-sheet':
+            this.commands.execute('file.new-sheet');
+            break;
+          case 'new-pdf':
+            this.commands.execute('file.new-pdf');
+            break;
           case 'save-doc':
             this.commands.execute('file.save');
             break;

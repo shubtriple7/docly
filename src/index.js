@@ -224,7 +224,8 @@ export class DoclyApp {
     }
     this.toasts.show('Generating revision quiz...', 'info', 1500);
     const questions = await this.quizEngine.generateQuestions({ contextText, questionType: 'mcq', count: 5 });
-    if (doc === this.getActiveDocument()) this.quizEngine.startInteractiveQuiz(questions, doc.title);
+    const isCurrent = () => doc === this.getActiveDocument();
+    if (isCurrent()) this.quizEngine.startInteractiveQuiz(questions, doc.title, false, contextText, isCurrent);
   }
 
   registerCoreCommands() {
@@ -1613,7 +1614,7 @@ export class DoclyApp {
         if (act === 'summarize') prompt = 'Summarize the essential topics in this document.';
         else if (act === '5marks') prompt = 'Generate 5-mark exam questions with marking scheme.';
         else if (act === 'explain') prompt = 'Explain core technical concepts and architectural diagrams.';
-        else if (act === 'quiz') prompt = 'Generate a 5-question revision quiz with answers.';
+        else if (act === 'quiz') return this.commands.execute('ai.quiz');
         submitAiPrompt(prompt);
       });
     });

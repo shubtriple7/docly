@@ -106,6 +106,24 @@ app.whenReady().then(async () => {
     }
   })()`);
   assert.deepEqual(warnings, [0, 1], 'Color preview stays quiet and the committed color shows one warning');
+  const offlineQuiz = await run(`(async () => {
+    const d = window.docly;
+    d.quizEngine.callOllamaApi = async () => { throw new Error('Offline test'); };
+    const contents = [];
+    for (const text of ['Orchards contain ripe apples and flowering trees.', 'Containers bundle services and dependencies.']) {
+      const source = await PDFLib.PDFDocument.create();
+      source.addPage().drawText(text);
+      await d.openFileFromBytes(text.split(' ')[0] + '.pdf', await source.save());
+      await d.commands.get('study.quiz-me').run();
+      const modal = document.getElementById('docly-interactive-quiz-modal');
+      contents.push(modal.textContent);
+      modal.remove();
+    }
+    return contents;
+  })()`);
+  assert.match(offlineQuiz[0], /apples/i);
+  assert.match(offlineQuiz[1], /dependencies/i);
+  assert.doesNotMatch(offlineQuiz[1], /apples|Transport Layer/i);
   const quiz = await run(`(async () => {
     const d = window.docly;
     await d.commands.get('file.new-pdf').run();

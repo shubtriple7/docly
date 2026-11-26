@@ -1414,7 +1414,7 @@ export class DoclyApp {
       name: 'Review Study Flashcards (SM-2)',
       category: 'Study',
       run: () => {
-        this.quizEngine.startFlashcardReview();
+        this.quizEngine.startFlashcardReview(null, (source) => this.documentTools.openStudySource(source));
       }
     });
 

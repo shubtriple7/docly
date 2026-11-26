@@ -1925,10 +1925,10 @@ export class DoclyApp {
     const ext = name.split('.').pop().toLowerCase();
     if (['docx', 'xlsx', 'pptx'].includes(ext)) {
       try {
-        const officePreview = await readOfficePreview(bytes, ext);
-        const doc = this.tabManager.createDocument(ext, name, null, {
-          officePreview, officeBytes: bytes.slice(), filePath
-        });
+        const result = await readOfficePreview(bytes, ext, true);
+        const doc = typeof result === 'string'
+          ? this.tabManager.createDocument(ext, name, null, { officePreview: result, officeBytes: bytes.slice(), filePath })
+          : this.tabManager.createDocument(ext, name, result.content, { sheetState: result.sheetState, filePath });
         if (filePath) this.hub.recordRecent(doc);
         return doc;
       } catch {

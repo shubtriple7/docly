@@ -1,7 +1,9 @@
+import { draftDigest, draftNamespace, draftPart } from './draft-metadata.js';
+
 const xmlLimit = 8 * 1024 * 1024;
 const decoder = new TextDecoder('utf-8', { fatal: true });
 
-export async function readOfficePreview(bytes, format) {
+export async function readOfficePreview(bytes, format, allowEditable = false) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const invalid = () => new Error('Invalid or unsupported Office package');
   let end = bytes.length - 22;
@@ -28,7 +30,7 @@ export async function readOfficePreview(bytes, format) {
   }
   if (cursor !== end) throw invalid();
 
-  async function readXml(name) {
+  async function readPart(name) {
     const entry = entries.get(name);
     if (entry === undefined) throw invalid();
     const method = view.getUint16(entry + 10, true);
@@ -61,7 +63,11 @@ export async function readOfficePreview(bytes, format) {
     } else if (method !== 0 || length !== expanded) {
       throw invalid();
     }
-    const xml = decoder.decode(data);
+    return decoder.decode(data);
+  }
+
+  async function readXml(name) {
+    const xml = await readPart(name);
     if (/<!DOCTYPE/i.test(xml)) throw invalid();
     const parsed = new globalThis.DOMParser().parseFromString(xml, 'application/xml');
     if (parsed.querySelector('parsererror')) throw invalid();
@@ -81,6 +87,23 @@ export async function readOfficePreview(bytes, format) {
   )) throw invalid();
   const doc = await readXml(part);
   if (doc.documentElement.localName !== root) throw invalid();
+  if (allowEditable && format !== 'pptx' && entries.has(draftPart)) {
+    try {
+      const metadata = (await readXml(draftPart)).documentElement;
+      const required = ['[Content_Types].xml', '_rels/.rels', part];
+      if (format === 'xlsx') required.push('xl/_rels/workbook.xml.rels', 'xl/worksheets/sheet1.xml');
+      if (entries.size === required.length + 1 && metadata.namespaceURI === draftNamespace) {
+        const source = Object.fromEntries(await Promise.all(required.map(async (name) => [name, await readPart(name)])));
+        if (await draftDigest(source) === metadata.getAttribute('digest')) {
+          const draft = JSON.parse(metadata.textContent);
+          if (format === 'docx' && typeof draft?.content === 'string') return { content: draft.content };
+          if (format === 'xlsx') return { sheetState: draft?.sheetState };
+        }
+      }
+    } catch {
+      // An unknown or changed package opens in the normal read-only preview.
+    }
+  }
   if (format === 'xlsx') {
     const names = Array.from(doc.getElementsByTagNameNS('*', 'sheet'), (sheet) => sheet.getAttribute('name'));
     // Docly creates single-sheet files with a conventional worksheet part.

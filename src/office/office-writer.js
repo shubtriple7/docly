@@ -1,3 +1,5 @@
+import { draftDigest, draftNamespace, draftPart } from './draft-metadata.js';
+
 const packageNs = 'http://schemas.openxmlformats.org/package/2006';
 const officeNs = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const wordNs = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -150,5 +152,10 @@ export async function writeOfficeDocument(doc) {
     parts['xl/_rels/workbook.xml.rels'] = relationships('worksheet', 'worksheets/sheet1.xml');
     parts[sheetPath] = worksheet(doc.sheetState);
   }
+  parts['[Content_Types].xml'] = parts['[Content_Types].xml'].replace('</Types>',
+    '<Override PartName="/' + draftPart + '" ContentType="application/xml"/></Types>');
+  const digest = await draftDigest(parts);
+  const draft = isWord ? { content: doc.content } : { sheetState: doc.sheetState };
+  parts[draftPart] = `<draft xmlns="${draftNamespace}" digest="${digest}">${xml(JSON.stringify(draft))}</draft>`;
   return new Uint8Array(await zip(parts).arrayBuffer());
 }

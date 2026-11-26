@@ -15,6 +15,7 @@ import { readOfficePreview } from './office/office-preview.js';
 import { writeOfficeDocument } from './office/office-writer.js';
 import { DocumentTools } from './ui/document-tools.js';
 import { ReadingLibrary } from './study/reading-library.js';
+import { PortableWorkspace } from './study/portable-workspace.js';
 import { TextEngine } from './pdf-editor/text-engine.js';
 import { PdfExporter, hasDigitalSignature } from './exporter/pdf-exporter.js';
 import { StudyManager } from './study/study-manager.js';
@@ -89,6 +90,7 @@ export class DoclyApp {
     this.sheetGrid = null;
     this.documentTools = new DocumentTools(this);
     this.readingLibrary = new ReadingLibrary(this);
+    this.portableWorkspace = new PortableWorkspace(this);
     this.submitAiPrompt = null;
   }
 
@@ -1498,6 +1500,13 @@ export class DoclyApp {
     }
   }
 
+  restoreWorkspacePage(doc) {
+    if (!doc.workspacePage || this.getActiveDocument() !== doc || this.pdfViewer.activePdfId !== doc.id) return;
+    const number = Math.min(doc.workspacePage, this.pdfViewer.pdfDoc?.numPages || 1);
+    doc.workspacePage = null;
+    this.pdfViewer.scrollToPage(number);
+  }
+
   bindGlobalEvents() {
     // Keyboard Shortcuts
     window.addEventListener('keydown', (e) => {
@@ -1788,10 +1797,13 @@ export class DoclyApp {
     });
 
     // Listen to document switched events
-    this.eventBus.on('doc:switched', (doc) => {
+    this.eventBus.on('doc:switched', async (doc) => {
       this.ai.activateDocument(doc.id);
       this.onDocumentSwitched(doc);
-      if (doc.type === 'pdf') this.pdfViewer.showDocument(doc.id);
+      if (doc.type === 'pdf') {
+        await this.pdfViewer.showDocument(doc.id);
+        this.restoreWorkspacePage(doc);
+      }
     });
     this.eventBus.on('doc:closed', (documentId) => {
       this.pdfViewer.closeDocument(documentId);

@@ -13,7 +13,9 @@ const api = {
     return filePath ? ipcRenderer.invoke('file:open-selected', filePath) : null;
   },
   saveFileDialog: (defaultName) => ipcRenderer.invoke('dialog:save-document', defaultName),
+  saveLibraryBackupDialog: () => ipcRenderer.invoke('dialog:save-library-backup'),
   printDocument: () => ipcRenderer.invoke('document:print'),
+  synthesizeReading: (text, speed) => ipcRenderer.invoke('speech:synthesize-reading', { text, speed }),
   chooseBatchDestination: () => ipcRenderer.invoke('dialog:batch-destination'),
   writeBatchPdf: (token, name, bytes) => ipcRenderer.invoke('file:write-batch-pdf', { token, name, bytes }),
   saveFileBytes: (filePath, uint8Array) => ipcRenderer.invoke('file:save-bytes', { filePath, bytes: new Uint8Array(uint8Array) }),

@@ -324,6 +324,13 @@ export class DoclyApp {
       }
     });
 
+    this.commands.register('file.save-as', {
+      name: 'Save As...',
+      category: 'File',
+      shortcut: 'ctrl+shift+s',
+      run: () => this.commands.execute('file.save')
+    });
+
     this.commands.register('file.export-docx', {
       name: 'Export as Word (.docx)',
       category: 'File',
@@ -1648,6 +1655,9 @@ export class DoclyApp {
             break;
           case 'save-doc':
             this.commands.execute('file.save');
+            break;
+          case 'save-as':
+            this.commands.execute('file.save-as');
             break;
           case 'open-shortcuts':
             this.shortcutsModal.open();

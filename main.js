@@ -231,6 +231,11 @@ function buildAppMenu() {
           accelerator: 'CmdOrCtrl+S',
           click: () => mainWindow.webContents.send('app:trigger-action', 'save-doc')
         },
+        {
+          label: 'Save As...',
+          accelerator: 'CmdOrCtrl+Shift+S',
+          click: () => mainWindow.webContents.send('app:trigger-action', 'save-as')
+        },
         { type: 'separator' },
         {
           label: 'Preferences...',

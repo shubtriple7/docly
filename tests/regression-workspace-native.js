@@ -88,5 +88,14 @@ app.whenReady().then(async () => {
     }
   })()`);
   assert.deepEqual(warnings, [0, 1], 'Color preview stays quiet and the committed color shows one warning');
+  const quiz = await run(`(async () => {
+    const d = window.docly;
+    await d.commands.get('file.new-pdf').run();
+    d.quizEngine.callOllamaApi = async () => { throw new Error('Offline test'); };
+    await d.commands.get('ai.quiz').run();
+    await d.commands.get('study.quiz-me').run();
+    return document.getElementById('docly-interactive-quiz-modal')?.textContent.slice(0, 250) || '';
+  })()`);
+  assert.equal(quiz, '', 'A blank PDF has no material for a revision quiz');
   app.exit(0);
 }).catch((error) => { console.error(error); app.exit(1); });

@@ -71,6 +71,15 @@ app.whenReady().then(async () => {
   })()`);
   assert.equal(restored, 'Review.pdf');
   console.log('PASS: workspace controls open and save native bytes, and the recovery prompt restores the canvas.');
+  const zoom = await run(`(() => {
+    const slider = document.getElementById('zoom-range-slider');
+    slider.value = '125';
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+    const afterSlider = window.docly.store.getState().zoomLevel;
+    document.getElementById('status-zoom-in').click();
+    return [afterSlider, slider.value, document.getElementById('status-zoom-val').textContent];
+  })()`);
+  assert.deepEqual(zoom, [125, '135', '135%'], 'Footer zoom updates the document and reflects button changes');
   const warnings = await run(`(() => {
     const d = window.docly;
     const show = d.toasts.show;

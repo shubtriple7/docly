@@ -214,7 +214,9 @@ export class SessionManager {
 
     if (session && session.crashed && Array.isArray(session.documents) && session.documents.length > 0) {
       this.showRecoveryPrompt(session);
+      return true;
     }
+    return false;
   }
 
   showRecoveryPrompt(session) {

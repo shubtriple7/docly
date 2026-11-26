@@ -274,6 +274,11 @@ function buildAppMenu() {
           accelerator: 'CmdOrCtrl+Shift+S',
           click: () => mainWindow.webContents.send('app:trigger-action', 'save-as')
         },
+        {
+          label: 'Print...',
+          accelerator: 'CmdOrCtrl+P',
+          click: () => mainWindow.webContents.send('app:trigger-action', 'print-doc')
+        },
         { type: 'separator' },
         {
           label: 'Preferences...',
@@ -413,6 +418,15 @@ ipcMain.handle('dialog:save-document', async (event, defaultName) => {
     filters: [{ name: format.toUpperCase() + ' Documents', extensions: [format] }]
   });
   return authorizeSave(event, res);
+});
+
+ipcMain.handle('document:print', (event) => {
+  requireDocumentFrame(event);
+  return new Promise((resolve) => {
+    event.sender.print({ silent: false, printBackground: true }, (success, error) => {
+      resolve({ success, error });
+    });
+  });
 });
 
 ipcMain.handle('file:save-bytes', async (event, payload) => {

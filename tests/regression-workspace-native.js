@@ -72,6 +72,19 @@ app.whenReady().then(async () => {
   })()`);
   assert.equal(restored, 'Review.pdf');
   console.log('PASS: workspace controls open and save native bytes, and the recovery prompt restores the canvas.');
+  let printRequest;
+  win.webContents.print = (options, callback) => {
+    printRequest = (async () => {
+      const pages = await run("document.querySelectorAll('#print-document canvas').length");
+      const printed = await PDFDocument.load(await win.webContents.printToPDF({ printBackground: true }));
+      callback(true);
+      return [options.silent, pages, printed.getPageCount()];
+    })();
+  };
+  await run(`document.getElementById('tab-btn-file').click();
+    document.getElementById('btn-file-tab-print').click();`);
+  for (let n = 0; n < 80 && !printRequest; n++) await new Promise(resolve => setTimeout(resolve, 25));
+  assert.deepEqual(await printRequest, [false, 2, 2], 'Print opens a native dialog with both PDF pages staged and printable');
   saveTarget = path.join(profile, 'Keyboard Save As.pdf');
   const saveAsHandled = await run(`window.dispatchEvent(new KeyboardEvent('keydown', {
     key: 'S', ctrlKey: true, shiftKey: true, cancelable: true

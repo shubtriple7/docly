@@ -80,7 +80,7 @@ export class PdfExporter {
       }
       throw error;
     }
-    if (hasDigitalSignature(pdfDoc) && !window.confirm('Saving a new copy will invalidate existing digital signatures. Continue?')) {
+    if (!options.forPrint && hasDigitalSignature(pdfDoc) && !window.confirm('Saving a new copy will invalidate existing digital signatures. Continue?')) {
       return null;
     }
 

@@ -2368,3 +2368,17 @@ button.disabled,
 .theme-onlyoffice .titlebar-ai-pill:hover { color: #823621; background: #faeee7; }
 .workspace-reader-toolbar button { display: grid; place-items: center; }
 #workspace-page-count { min-width: 43px; text-align: center; font-variant-numeric: tabular-nums; }
+
+#print-document {
+  display: none;
+}
+
+@media print {
+  @page { margin: 10mm; }
+  html, body { display: block !important; overflow: visible !important; height: auto !important; }
+  body > :not(#print-document) { display: none !important; }
+  #print-document { display: block; background: white; color: black; }
+  .docly-print-page { break-inside: avoid; break-after: page; text-align: center; }
+  .docly-print-page:last-child { break-after: auto; }
+  .docly-print-page canvas { max-width: 100%; max-height: 250mm; }
+}

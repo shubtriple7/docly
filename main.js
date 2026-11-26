@@ -126,6 +126,40 @@ if (process.argv.length >= 2) {
   }
 }
 
+async function proxyOllama(request) {
+  const url = new URL(request.url);
+  const port = Number(url.searchParams.get('port') || 11434);
+  const method = {
+    '/api/tags': 'GET', '/api/chat': 'POST', '/api/generate': 'POST',
+    '/api/embeddings': 'POST', '/api/pull': 'POST'
+  }[url.pathname];
+  const headers = {
+    'Access-Control-Allow-Origin': 'null',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'content-type'
+  };
+  if (!['localhost', '127.0.0.1'].includes(url.hostname) || !Number.isInteger(port) ||
+      port < 1 || port > 65535 || !method || (request.method !== method && request.method !== 'OPTIONS')) {
+    return new Response(null, { status: 400, headers });
+  }
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
+  try {
+    const upstream = await fetch('http://127.0.0.1:' + port + url.pathname, {
+      method,
+      headers: method === 'POST' ? { 'Content-Type': 'application/json', Origin: 'http://127.0.0.1' } :
+        { Origin: 'http://127.0.0.1' },
+      body: request.body || undefined,
+      duplex: 'half',
+      signal: request.signal,
+      redirect: 'error'
+    });
+    headers['Content-Type'] = upstream.headers.get('content-type') || 'application/json';
+    return new Response(upstream.body, { status: upstream.status, headers });
+  } catch {
+    return new Response(null, { status: 502, headers });
+  }
+}
+
 function createWindow() {
   const iconPath = process.platform === 'win32'
     ? path.join(__dirname, 'assets', 'docly_icon.ico')
@@ -163,39 +197,6 @@ function createWindow() {
       (target.protocol === 'file:' && isRuntimeFile(target)) ||
       (target.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(target.hostname));
     callback({ cancel: !local });
-  });
-  webContents.session.protocol.handle('docly-ollama', async (request) => {
-    const url = new URL(request.url);
-    const port = Number(url.searchParams.get('port') || 11434);
-    const method = {
-      '/api/tags': 'GET', '/api/chat': 'POST', '/api/generate': 'POST',
-      '/api/embeddings': 'POST', '/api/pull': 'POST'
-    }[url.pathname];
-    const headers = {
-      'Access-Control-Allow-Origin': 'null',
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'content-type'
-    };
-    if (!['localhost', '127.0.0.1'].includes(url.hostname) || !Number.isInteger(port) ||
-        port < 1 || port > 65535 || !method || (request.method !== method && request.method !== 'OPTIONS')) {
-      return new Response(null, { status: 400, headers });
-    }
-    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
-    try {
-      const upstream = await fetch('http://' + url.hostname + ':' + port + url.pathname, {
-        method,
-        headers: method === 'POST' ? { 'Content-Type': 'application/json', Origin: 'http://127.0.0.1' } :
-          { Origin: 'http://127.0.0.1' },
-        body: request.body || undefined,
-        duplex: 'half',
-        signal: request.signal,
-        redirect: 'error'
-      });
-      headers['Content-Type'] = upstream.headers.get('content-type') || 'application/json';
-      return new Response(upstream.body, { status: upstream.status, headers });
-    } catch {
-      return new Response(null, { status: 502, headers });
-    }
   });
   mainWindow.loadFile(path.join(__dirname, 'index.html'));
 
@@ -748,6 +749,7 @@ ipcMain.handle('system:get-app-info', async () => {
 
 // App lifecycle
 app.whenReady().then(() => {
+  protocol.handle('docly-ollama', proxyOllama);
   createWindow();
 
   app.on('activate', () => {

@@ -35,6 +35,10 @@ app.whenReady().then(async () => {
     return false;
   })()`);
   assert.equal(await run('!!document.querySelector(".workspace-library")'), true, 'The workspace must present a file library');
+  assert.equal(await run(`(() => {
+    const logo = document.querySelector('#btn-back-to-hub img');
+    return logo?.getAttribute('src') === './assets/docly_icon.png' && logo.naturalWidth === 256;
+  })()`), true, 'The title bar uses the updated branded app icon');
   await run('document.getElementById("hub-open-file-btn").click()');
   assert.equal(await waitFor('window.docly.getActiveDocument()?.title === "Review.pdf" && document.querySelector("#pdf-page-1 canvas")'), true);
   assert.equal(await run('document.getElementById("workspace-document-title").textContent'), 'Review.pdf');

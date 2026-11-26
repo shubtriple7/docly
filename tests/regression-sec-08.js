@@ -10,7 +10,6 @@ app.setPath('userData', profile);
 app.whenReady().then(async () => {
   let policy;
   session.defaultSession.webRequest.onBeforeRequest = (callback) => { policy = callback; };
-  require('../main.js');
   await Promise.resolve();
   const allowed = (filename) => {
     let cancel = null;
@@ -25,3 +24,6 @@ app.whenReady().then(async () => {
   console.error(error);
   app.exit(1);
 });
+
+// Register privileged schemes at the same point as the real Electron entry point.
+require('../main.js');

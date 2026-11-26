@@ -1,3 +1,5 @@
+import { startOfflineOcr } from '../viewer/document-pdf-tools.js';
+
 /**
  * Docly Offline OCR Engine
  * Uses locally bundled Tesseract.js to detect scanned PDFs,
@@ -95,19 +97,8 @@ export class OcrEngine {
     this.showProgressModal(toPage - startPage + 1);
 
     try {
-      // Lazy load Tesseract
-      const Tesseract = window.Tesseract || (await import('../../node_modules/tesseract.js/dist/tesseract.esm.min.js')).default || window.Tesseract;
-      
-      const { createWorker } = Tesseract;
-      this.worker = await createWorker('eng', 1, {
-        workerPath: './assets/tesseract/worker.min.js',
-        corePath: './assets/tesseract/tesseract-core.wasm.js',
-        langPath: './assets/tesseract',
-        gzip: true,
-        logger: (m) => {
-          if (this.cancelled) return;
-          this.updateProgress(m);
-        }
+      this.worker = await startOfflineOcr((message) => {
+        if (!this.cancelled) this.updateProgress(message);
       });
 
       let totalWordsRecognized = 0;

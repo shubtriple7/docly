@@ -430,6 +430,40 @@ ipcMain.handle('document:print', (event) => {
   });
 });
 
+let batchDestination = null;
+
+ipcMain.handle('dialog:batch-destination', async (event) => {
+  requireDocumentFrame(event);
+  const result = await dialog.showOpenDialog(mainWindow, { title: 'Choose a folder for the PDF copies', properties: ['openDirectory'] });
+  if (result.canceled || !result.filePaths[0]) return null;
+  const directory = fs.realpathSync(result.filePaths[0]);
+  batchDestination = { directory, token: randomUUID(), expiry: Date.now() + 30 * 60 * 1000 };
+  return batchDestination.token;
+});
+
+ipcMain.handle('file:write-batch-pdf', async (event, { token, name, bytes } = {}) => {
+  requireDocumentFrame(event);
+  const grant = batchDestination;
+  if (!grant || token !== grant.token || Date.now() >= grant.expiry) throw new Error('Choose the output folder again.');
+  if (typeof name !== 'string' || !/^[^<>:"/\\|?*\u0000-\u001f]{1,220}\.pdf$/i.test(name) ||
+      /^(con|prn|aux|nul|com[1-9]|lpt[1-9])\./i.test(name) || fs.realpathSync(grant.directory) !== grant.directory ||
+      !(bytes instanceof Uint8Array) || bytes.length > MAX_DOCUMENT_BYTES) {
+    throw new Error('Invalid PDF batch output.');
+  }
+  const destination = path.join(grant.directory, name);
+  const temporary = path.join(grant.directory, '.docly-batch-' + randomUUID());
+  try {
+    fs.writeFileSync(temporary, bytes, { flag: 'wx' });
+    fs.linkSync(temporary, destination);
+    return true;
+  } catch (error) {
+    if (error.code === 'EEXIST') throw new Error(name + ' already exists. Choose another output folder.');
+    throw error;
+  } finally {
+    fs.rmSync(temporary, { force: true });
+  }
+});
+
 ipcMain.handle('file:save-bytes', async (event, payload) => {
   try {
     requireDocumentFrame(event);

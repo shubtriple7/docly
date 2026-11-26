@@ -13,6 +13,7 @@ import { ThumbnailDrawer } from './viewer/thumbnail-drawer.js';
 import { PdfViewer } from './viewer/pdf-viewer.js';
 import { readOfficePreview } from './office/office-preview.js';
 import { writeOfficeDocument } from './office/office-writer.js';
+import { DocumentTools } from './ui/document-tools.js';
 import { TextEngine } from './pdf-editor/text-engine.js';
 import { PdfExporter, hasDigitalSignature } from './exporter/pdf-exporter.js';
 import { StudyManager } from './study/study-manager.js';
@@ -85,6 +86,7 @@ export class DoclyApp {
     this.annotations.setStudyManager(this.study);
     this.thumbnails.setPageManager(this.pageManager);
     this.sheetGrid = null;
+    this.documentTools = new DocumentTools(this);
     this.submitAiPrompt = null;
   }
 
@@ -287,6 +289,11 @@ export class DoclyApp {
   }
 
   registerCoreCommands() {
+    this.commands.register('tools.documents', {
+      name: 'Document tools',
+      category: 'File',
+      run: () => this.documentTools.open()
+    });
     // â”€â”€ FILE COMMANDS â”€â”€
     this.commands.register('file.new-doc', {
       name: 'New Document (DOCX)',
@@ -1524,6 +1531,8 @@ export class DoclyApp {
     });
 
     this.commands.bindButton('hub-open-file-btn', 'file.open');
+    this.commands.bindButton('hub-document-tools-btn', 'tools.documents');
+    this.commands.bindButton('editor-document-tools-btn', 'tools.documents');
     this.commands.bindButton('hub-browse-computer-btn', 'file.open');
     this.commands.bindButton('workspace-restore-btn', 'file.restore-session');
     this.commands.bindButton('workspace-save-btn', 'file.save');
@@ -2008,11 +2017,10 @@ export class DoclyApp {
     try {
       const native = await window.electronAPI?.openDroppedFile?.(file);
       if (native) {
-        await this.openFileFromBytes(native.fileName, new Uint8Array(native.bytes), null, native.filePath);
-        return;
+        return await this.openFileFromBytes(native.fileName, new Uint8Array(native.bytes), null, native.filePath);
       }
       if (typeof file.arrayBuffer !== 'function') throw new Error('Unable to read selected file content');
-      await this.openFileFromBytes(file.name, new Uint8Array(await file.arrayBuffer()));
+      return await this.openFileFromBytes(file.name, new Uint8Array(await file.arrayBuffer()));
     } catch (err) {
       console.error('Error reading disk file:', err);
       this.toasts.show(`Failed to open file: ${err.message}`, 'error');

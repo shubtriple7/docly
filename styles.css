@@ -2363,3 +2363,34 @@ button.disabled,
   .docly-print-page:last-child { break-after: auto; }
   .docly-print-page canvas { max-width: 100%; max-height: 250mm; }
 }
+
+.document-tools-dialog {
+  position: fixed;
+  width: min(940px, calc(100vw - 40px));
+  max-height: min(800px, calc(100vh - 56px));
+  padding: 24px;
+  border: 1px solid var(--workspace-line, #dadcd7);
+  border-radius: 14px;
+  background: var(--workspace-surface, #fff);
+  color: var(--text-dark, #202521);
+  box-shadow: 0 16px 60px #0003;
+}
+.document-tools-dialog::backdrop { background: #171b197d; }
+.document-tools-dialog h2 { margin: 0 70px 15px 0; }
+.document-tools-dialog h3 { margin: 16px 0 8px; }
+.document-tools-close { position: absolute; top: 18px; right: 20px; }
+.document-tools-dialog nav { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 10px; border-bottom: 1px solid #8884; }
+.document-tools-dialog nav button[aria-pressed="true"] { background: #26322a; border-color: #26322a; color: white; }
+.document-tools-dialog label { display: grid; gap: 4px; margin: 0 10px 10px 0; max-width: 440px; }
+.document-tools-dialog input:not([type="file"]), .document-tools-dialog select { font: inherit; padding: 5px; }
+.document-tools-dialog input[type="checkbox"] { justify-self: start; }
+.document-tools-dialog input[type="number"] { max-width: 100px; }
+.document-tools-dialog section > button { margin: 4px 8px 4px 0; }
+.document-tools-dialog ul { padding-left: 18px; }
+.document-tools-dialog li { margin-block: 9px; }
+.document-tools-dialog li button { margin-inline-start: 8px; }
+.document-tools-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.document-tools-compare article { max-height: 52vh; padding: 10px; overflow: auto; border: 1px solid #8884; overflow-wrap: anywhere; }
+.document-tools-compare canvas { display: block; width: 100%; height: auto; }
+.document-tools-compare mark { padding: 0 2px; background: #f8d5cd; color: #52231a; }
+.document-tools-compare article + article mark { background: #cce6d2; color: #173523; }

@@ -14,6 +14,8 @@ const api = {
   },
   saveFileDialog: (defaultName) => ipcRenderer.invoke('dialog:save-document', defaultName),
   printDocument: () => ipcRenderer.invoke('document:print'),
+  chooseBatchDestination: () => ipcRenderer.invoke('dialog:batch-destination'),
+  writeBatchPdf: (token, name, bytes) => ipcRenderer.invoke('file:write-batch-pdf', { token, name, bytes }),
   saveFileBytes: (filePath, uint8Array) => ipcRenderer.invoke('file:save-bytes', { filePath, bytes: new Uint8Array(uint8Array) }),
   readFileBytes: (filePath) => ipcRenderer.invoke('file:read-bytes', filePath),
   getStudyData: () => ipcRenderer.invoke('store:get-study-data'),

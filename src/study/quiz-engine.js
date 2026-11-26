@@ -569,7 +569,7 @@ ${generatedText.substring(0, 1500)}`;
   // INTERACTIVE FLASHCARD REVIEWER (SM-2)
   // ──────────────────────────────────────────────────────────────────
 
-  startFlashcardReview(cards = null) {
+  startFlashcardReview(cards = null, openSource = null) {
     const list = cards || this.getDueCards();
     if (!list || list.length === 0) {
       if (this.toasts) this.toasts.show('No flashcards due for review right now!', 'info', 2000);
@@ -606,8 +606,8 @@ ${generatedText.substring(0, 1500)}`;
           <!-- Header -->
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; border-bottom: 1px solid #e2e8f0; padding-bottom: 10px;">
             <div style="display: flex; align-items: center; gap: 8px;">
-              <span style="font-size: 11px; font-weight: 700; color: #7e22ce; background: #faf5ff; border: 1px solid #e9d5ff; padding: 2px 8px; border-radius: 12px;">${card.tag || 'Study'}</span>
-              <span style="font-size: 11px; color: #64748b;">Page ${card.pageNum || 1}</span>
+              <span style="font-size: 11px; font-weight: 700; color: #7e22ce; background: #faf5ff; border: 1px solid #e9d5ff; padding: 2px 8px; border-radius: 12px;">${escapeQuizHtml(card.tag || 'Study')}</span>
+              <span style="font-size: 11px; color: #64748b;">Page ${escapeQuizHtml(card.pageNum || 1)}</span>
             </div>
             <span style="font-size: 12px; font-weight: 600; color: #64748b;">
               Card ${currentIndex + 1} of ${list.length} (EF: ${card.easinessFactor || 2.5}, Rep: ${card.repetitions || 0})
@@ -620,7 +620,7 @@ ${generatedText.substring(0, 1500)}`;
               ${isFlipped ? 'Answer (Click to flip back)' : 'Prompt (Click to reveal answer)'}
             </span>
             <div style="font-size: 16px; font-weight: 600; color: #1e293b; line-height: 1.5;">
-              ${isFlipped ? card.back : card.front}
+              ${escapeQuizHtml(isFlipped ? card.back : card.front)}
             </div>
           </div>
 
@@ -642,12 +642,16 @@ ${generatedText.substring(0, 1500)}`;
 
           <!-- Close button -->
           <div style="text-align: right; margin-top: 12px;">
+            ${openSource && card.source ? '<button id="btn-flashcard-source" class="workspace-button">Open source passage</button>' : ''}
             <button id="btn-close-flashcards" style="font-size: 11px; color: #64748b; background: transparent; border: none; cursor: pointer;">Close Review</button>
           </div>
         </div>
       `;
 
       // Event handlers
+      modal.querySelector('#btn-flashcard-source')?.addEventListener('click', async () => {
+        if (await openSource(card.source)) modal.querySelector('#btn-close-flashcards')?.click();
+      });
       const faceEl = modal.querySelector('#flashcard-face');
       if (faceEl) {
         faceEl.addEventListener('click', () => {
@@ -694,13 +698,14 @@ ${generatedText.substring(0, 1500)}`;
   // SM-2 SPACED REPETITION SCHEDULER
   // ──────────────────────────────────────────────────────────────────
 
-  createCard({ front, back, tag = 'General', pageNum = 1 }) {
+  createCard({ front, back, tag = 'General', pageNum = 1, source = null }) {
     const card = {
       id: `card_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
       front: String(front).trim(),
       back: String(back).trim(),
       tag,
       pageNum: Number(pageNum) || 1,
+      ...(source ? { source } : {}),
       repetitions: 0,
       interval: 1,
       easinessFactor: 2.5,

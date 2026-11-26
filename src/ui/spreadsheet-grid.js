@@ -28,10 +28,12 @@ export class SpreadsheetGrid {
     this.render();
   }
 
-  getState() {
-    return { rows: this.rows, cols: this.cols, cells: Object.fromEntries(
+  getState(editingCell) {
+    const cells = Object.fromEntries(
       Object.entries(this.data).map(([coord, cell]) => [coord, cell.raw])
-    ) };
+    );
+    if (editingCell) cells[editingCell.dataset.coord] = editingCell.textContent;
+    return { rows: this.rows, cols: this.cols, cells };
   }
 
   loadState(state) {
@@ -112,8 +114,13 @@ export class SpreadsheetGrid {
         this.selectCell(cell.dataset.coord);
       });
 
+      cell.addEventListener('input', () => this.onChange?.(cell));
+
       cell.addEventListener('blur', () => {
-        this.setCellValue(cell.dataset.coord, cell.textContent);
+        const coord = cell.dataset.coord;
+        if (cell.textContent !== String(this.data[coord]?.value ?? '')) {
+          this.setCellValue(coord, cell.textContent);
+        }
       });
 
       cell.addEventListener('keydown', (e) => {

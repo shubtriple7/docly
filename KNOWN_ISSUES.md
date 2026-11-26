@@ -2,11 +2,14 @@
 
 ## Document editing and recovery
 
-- DOCX, XLSX and PPTX open in read-only previews and native Save preserves the original bytes. New DOCX and XLSX files can be edited and saved from the File menu. DOCX saves support text, basic emphasis, and tables. Embedded media and shapes are unsupported. XLSX saves support one worksheet with values and formulas. Imported Office editing, conversion, and CSV import are unavailable.
+- New DOCX and XLSX files can be edited and saved from the File menu. Files saved by this version of Docly reopen in the editor while their embedded draft and Office parts match. Other DOCX, XLSX, and PPTX packages open in read-only previews and native Save preserves their original bytes. DOCX saves support text, basic emphasis, and tables. Embedded media and shapes are unsupported. XLSX saves support one worksheet with values and formulas. Office conversion and CSV import are unavailable.
 - Encrypted PDFs can be opened when PDF.js supports the encryption scheme. The app blocks saving or exporting an encrypted source. Signed PDF editing shows a warning on open. A save that rewrites a signed PDF requires confirmation because it invalidates signatures. An unedited native Save copies the original bytes.
 - Standard AcroForm fields remain interactive by default. Dynamic XFA, uncommon form appearances, complex RTL and vertical text editing, and malformed font encodings still need representative document tests.
 - The session journal includes a bounded snapshot for pathless PDFs. Documents beyond that budget require an accessible original. Text edits and unsaved AcroForm values have journal coverage. Recovery of other unsaved objects, network shares, disk-full conditions and concurrent app instances has limited verification.
 - Native PDF overwrite keeps a separate previous-version backup in the destination folder. Backups can accumulate over repeated saves.
+- Recovery history keeps up to ten local versions within 16 MB. PDF versions require the original bytes to fit the recovery snapshot budget. Historical copies open as new documents.
+- PDF comparison shows changes in extracted words on corresponding page numbers. Page layout differences remain visible in the side-by-side previews. Folder search reads files on demand and can recognize English text on scanned pages.
+- Batch tools write copies into a selected folder. They preserve existing files at the destination. Lossless compression can leave the file size unchanged. Edited PDF copies may invalidate signatures.
 - Older study data keyed by a partial hash of a large PDF remains on disk under its original key. The app does not automatically attach ambiguous records to a newly computed full-document key.
 - The spreadsheet evaluator has a limited function and reference syntax. It does not promise Excel compatibility for function sets, formatting, or workbook interchange.
 

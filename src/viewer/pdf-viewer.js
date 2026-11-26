@@ -728,9 +728,15 @@ export class PdfViewer {
         }
       }
 
-      // 3. Check for scanned document (page 1 has no text items)
-      if (pageNum === 1 && (!textContent || !textContent.items || textContent.items.length === 0)) {
-        if (this.ocrEngine) {
+      // Empty pages and vector drawings do not need OCR.
+      if (this.ocrEngine && pageNum === 1 && !textContent?.items.some((item) => item.str?.trim())) {
+        const { fnArray } = await page.getOperatorList();
+        if (epoch !== this.renderEpoch) return;
+        const ops = window.pdfjsLib.OPS;
+        const imageOps = [ops.paintImageXObject, ops.paintImageXObjectRepeat, ops.paintInlineImageXObject,
+          ops.paintInlineImageXObjectGroup, ops.paintImageMaskXObject, ops.paintImageMaskXObjectGroup,
+          ops.paintImageMaskXObjectRepeat];
+        if (this.store.getState().activeDocId === this.activePdfId && fnArray.some((op) => imageOps.includes(op))) {
           this.ocrEngine.showOcrPromptBanner(this.pdfDoc);
         }
       }

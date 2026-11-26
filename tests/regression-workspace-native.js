@@ -97,5 +97,21 @@ app.whenReady().then(async () => {
     return document.getElementById('docly-interactive-quiz-modal')?.textContent.slice(0, 250) || '';
   })()`);
   assert.equal(quiz, '', 'A blank PDF has no material for a revision quiz');
+  const blankTabs = await run(`(() => {
+    const d = window.docly;
+    const body = document.getElementById('active-document-body');
+    const plus = document.getElementById('btn-new-tab');
+    const read = () => [body.textContent.trim(), !!document.getElementById('ocr-prompt-banner')];
+    plus.click();
+    const first = d.getActiveDocument();
+    const firstBlank = read();
+    body.textContent = 'First tab only';
+    body.dispatchEvent(new Event('input', { bubbles: true }));
+    plus.click();
+    const secondBlank = read();
+    d.tabManager.switchDocument(first.id);
+    return [firstBlank, secondBlank, body.textContent.trim()];
+  })()`);
+  assert.deepEqual(blankTabs, [['', false], ['', false], 'First tab only'], 'New tabs start blank and retain their own content');
   app.exit(0);
 }).catch((error) => { console.error(error); app.exit(1); });

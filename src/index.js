@@ -1414,11 +1414,8 @@ export class DoclyApp {
       this.showHub();
     });
 
-    // New Tab Button
-    document.getElementById('btn-new-tab')?.addEventListener('click', () => {
-      this.tabManager.createDocument('docx');
-      this.showEditor();
-    });
+    this.commands.bindButton('btn-new-tab', 'file.new-doc');
+    this.docxEditor.getEditorElement()?.addEventListener('input', () => this.docxEditor.notifyChange());
 
     // Titlebar Quick Access Buttons
     this.commands.bindButton('qa-save-btn', 'file.save');
@@ -1722,6 +1719,8 @@ export class DoclyApp {
   onDocumentSwitched(doc) {
     if (!doc) return;
 
+    this.ocrEngine.dismissBanner();
+
     // Toggle stage containers
     const docxContainer = document.getElementById('docx-container');
     const pdfContainer = document.getElementById('pdf-container');
@@ -1744,7 +1743,10 @@ export class DoclyApp {
     } else if (!importedOffice && doc.type === 'pptx') {
       if (presContainer) presContainer.classList.remove('hidden');
     } else {
-      if (!importedOffice && docxContainer) docxContainer.classList.remove('hidden');
+      if (!importedOffice && docxContainer) {
+        docxContainer.classList.remove('hidden');
+        this.docxEditor.getEditorElement().setHTML(doc.content);
+      }
     }
 
     this.hub.updateDocument(doc);
@@ -1836,7 +1838,9 @@ export class DoclyApp {
       this.toasts.show(`Cannot import ${name}. Supported files are PDF, plain text, and HTML source.`, 'warning');
       return null;
     }
-    const doc = this.tabManager.createDocument(ext, name);
+    const text = ext === 'pdf' ? '' : new TextDecoder().decode(bytes);
+    const content = ext === 'pdf' ? '' : `<h1>${escapeHtml(name)}</h1><p>${escapeHtml(text).replace(/\n/g, '<br>')}</p>`;
+    const doc = this.tabManager.createDocument(ext, name, content);
     doc.filePath = filePath || null;
     doc.edits = edits || {};
     if (formData) doc.formData = Object.assign(Object.create(null), formData);
@@ -1891,11 +1895,6 @@ export class DoclyApp {
         return null;
       }
     } else {
-      const text = new TextDecoder().decode(bytes);
-      const docxBody = document.getElementById('active-document-body') || document.getElementById('docx-page-body');
-      if (docxBody) {
-        docxBody.innerHTML = `<h1>${escapeHtml(name)}</h1><p>${escapeHtml(text).replace(/\n/g, '<br>')}</p>`;
-      }
       this.toasts.show(`Loaded document ${name}`, 'success');
     }
     if (filePath) this.hub.recordRecent(doc);

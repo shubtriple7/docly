@@ -671,12 +671,60 @@ function readSessionContents(filename) {
   }
 }
 
+function recoveryHistoryPath() {
+  return path.join(app.getPath('userData'), 'recovery-history.json');
+}
+
+function readRecoveryHistory() {
+  try {
+    return JSON.parse(readSessionContents(recoveryHistoryPath()) || '[]');
+  } catch {
+    return [];
+  }
+}
+
+function recordRecoveryVersions(sessionData) {
+  const history = readRecoveryHistory();
+  for (const document of sessionData?.documents || []) {
+    if (!document.isModified || !['pdf', 'docx', 'xlsx'].includes(document.type)) continue;
+    if ((document.type === 'pdf' || document.nativeOffice) && !document.pdfSnapshot && !document.officeSnapshot) continue;
+    const copy = { ...document, filePath: null, scrollPos: 0 };
+    const content = JSON.stringify({ ...copy, id: null, zoomLevel: 100 });
+    const hash = createHash('sha256').update(content).digest('hex');
+    if (history.some((entry) => entry.hash === hash)) continue;
+    history.unshift({ id: randomUUID(), timestamp: sessionData.timestamp, hash, document: copy });
+  }
+  history.splice(10);
+  let serialized = JSON.stringify(history);
+  while (history.length && Buffer.byteLength(serialized) > 16 * 1024 * 1024) {
+    history.pop();
+    serialized = JSON.stringify(history);
+  }
+  if (serialized !== '[]' && serialized !== readSessionContents(recoveryHistoryPath())) {
+    atomicWrite(recoveryHistoryPath(), serialized);
+  }
+}
+
+ipcMain.handle('session:history-list', (event) => {
+  requireDocumentFrame(event);
+  return readRecoveryHistory().map(({ id, timestamp, document }) =>
+    ({ id, timestamp, title: document.title, type: document.type }));
+});
+
+ipcMain.handle('session:history-open', (event, id) => {
+  requireDocumentFrame(event);
+  return readRecoveryHistory().find((entry) => entry.id === id)?.document ?? null;
+});
+
 ipcMain.handle('session:save', async (_event, sessionData) => {
   try {
     const { primary, backup } = getSessionPaths();
     const previous = readSessionContents(primary);
     if (previous !== null) atomicWrite(backup, previous);
     atomicWrite(primary, JSON.stringify(sessionData, null, 2));
+    try { recordRecoveryVersions(sessionData); } catch (error) {
+      console.warn('Could not record recovery history:', error.message);
+    }
     return { success: true };
   } catch (error) {
     return { success: false, error: error.message };

@@ -76,6 +76,26 @@ app.whenReady().then(async () => {
   })()`);
   assert.equal(restored, 'Review.pdf');
   console.log('PASS: workspace controls open and save native bytes, and the recovery prompt restores the canvas.');
+  const history = await run(`(async () => {
+    const d = window.docly;
+    const body = document.getElementById('active-document-body');
+    d.tabManager.createDocument('docx', 'History fixture.docx');
+    for (const text of ['first checkpoint', 'second checkpoint']) {
+      body.textContent = text;
+      body.dispatchEvent(new Event('input'));
+      await d.sessionManager.saveSession();
+    }
+    const entries = await window.electronAPI.listRecoveryHistory?.() || [];
+    const entry = entries.find(item => item.title === 'History fixture.docx');
+    if (!entry) return [];
+    const older = entries.find(item => item.title === entry.title && item.id !== entry.id);
+    const copy = await window.electronAPI.getRecoveryVersion(older.id);
+    const original = d.getActiveDocument();
+    await d.sessionManager.openHistoryCopy(copy);
+    return [original.content, d.getActiveDocument().content, d.getActiveDocument().filePath];
+  })()`);
+  assert.deepEqual(history, ['second checkpoint', 'first checkpoint', null], 'Recovery history opens an older independent copy');
+  await run('window.docly.tabManager.switchDocument(window.docly.openDocuments.find(d => d.title === "Review.pdf").id)');
   let printRequest;
   win.webContents.print = (options, callback) => {
     printRequest = (async () => {

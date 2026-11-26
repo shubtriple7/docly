@@ -135,7 +135,7 @@ export class SessionManager {
     const documents = (state.documents || []).map((doc) => {
       let sourceSnapshot = null;
       const sourceBytes = doc.type === 'pdf' ? doc.pdfBytes : doc.officeBytes;
-      if (!doc.filePath && sourceBytes?.byteLength <= snapshotBudget) {
+      if ((!doc.filePath || doc.isModified) && sourceBytes?.byteLength <= snapshotBudget) {
         snapshotBudget -= sourceBytes.byteLength;
         sourceSnapshot = sourceBytes.toBase64();
       }
@@ -313,6 +313,15 @@ export class SessionManager {
       ? `Restored ${restoredCount} document(s). ${failures} could not be recovered. Reopen the original files if available.`
       : `Restored ${restoredCount} document(s) from previous session.`;
     this.toasts?.show(notice, failures ? 'warning' : 'success', 3000);
+  }
+
+  async openHistoryCopy(document) {
+    if (!document) return;
+    const dot = document.title.lastIndexOf('.');
+    const title = dot >= 0
+      ? document.title.slice(0, dot) + ' (recovered copy)' + document.title.slice(dot)
+      : document.title + ' (recovered copy)';
+    await this.restoreSession({ documents: [{ ...document, title, filePath: null }], activeDocId: document.id });
   }
 
   async clearSession() {

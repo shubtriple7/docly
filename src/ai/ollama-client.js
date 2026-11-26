@@ -51,7 +51,12 @@ export class OllamaClient {
       options.headers = { 'Content-Type': 'application/json' };
       options.body = JSON.stringify(body);
     }
-    const response = await fetch(this.baseUrl + endpoint, options);
+    let url = this.baseUrl + endpoint;
+    if (globalThis.location?.protocol === 'file:' && globalThis.electronAPI) {
+      const local = new URL(this.baseUrl);
+      url = 'docly-ollama://' + local.hostname + endpoint + '?port=' + (local.port || '80');
+    }
+    const response = await fetch(url, options);
     if (!response.ok) throw new Error('Ollama ' + endpoint + ' returned HTTP ' + response.status);
     return response;
   }

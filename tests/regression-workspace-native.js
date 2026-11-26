@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const http = require('node:http');
 const path = require('node:path');
 const { app, BrowserWindow, dialog, Menu } = require('electron');
 const { PDFDocument } = require('pdf-lib');
@@ -210,5 +211,31 @@ app.whenReady().then(async () => {
       document.querySelector('#office-preview pre').textContent.includes('${marker}')`), true, 'Reopened ' + format);
   }
   assert.deepEqual(blockedSaves, [], 'New Office files save from the native File menu');
+  const ollama = http.createServer((request, response) => {
+    if (request.headers.origin !== 'http://127.0.0.1') {
+      response.writeHead(403).end();
+      return;
+    }
+    response.setHeader('Access-Control-Allow-Origin', request.headers.origin);
+    response.setHeader('Access-Control-Allow-Methods', 'GET, POST');
+    response.setHeader('Access-Control-Allow-Headers', 'content-type');
+    response.setHeader('Content-Type', 'application/json');
+    if (request.method === 'OPTIONS') response.writeHead(204).end();
+    else if (request.url === '/api/tags') response.end(JSON.stringify({ models: [{ name: 'test-model' }] }));
+    else response.end(JSON.stringify({ response: 'Local generation works' }));
+  });
+  await new Promise((resolve) => ollama.listen(0, '127.0.0.1', resolve));
+  try {
+    const result = await run(`(async () => {
+      const ai = window.docly.ai;
+      ai.ollama.setBaseUrl('http://127.0.0.1:${ollama.address().port}');
+      const status = await ai.checkOllamaStatus();
+      const generated = status.online && await ai.ollama.generate({ model: ai.activeModel, prompt: 'Test' });
+      return [status.state, generated];
+    })()`);
+    assert.deepEqual(result, ['connected', 'Local generation works'], 'The desktop renderer reaches Ollama under its default origin policy');
+  } finally {
+    ollama.close();
+  }
   app.exit(0);
 }).catch((error) => { console.error(error); app.exit(1); });

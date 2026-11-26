@@ -724,6 +724,7 @@ ${generatedText.substring(0, 1500)}`;
     if (!card) return null;
 
     const q = Math.max(0, Math.min(5, Math.round(Number(grade))));
+    card.lastGrade = q;
 
     if (q >= 3) {
       if (card.repetitions === 0) {

@@ -1,33 +1,23 @@
 import { compareWords, openPdf, pdfText, readPdfFile, renderPdfCanvas, searchPdfFiles, startOfflineOcr, transformPdfs } from '../viewer/document-pdf-tools.js';
 
+import { element, button, field } from './document-tool-controls.js';
+import { dashboard, bookmarks, notes, library, organizer } from './study-tools.js';
+import { ankiStudySet } from '../study/reading-library.js';
+
+const additionalViews = { dashboard, bookmarks, notes, library, organizer };
+
 const tools = {
+  dashboard: 'Study dashboard',
+  bookmarks: 'Bookmarks',
+  notes: 'Notes library',
+  library: 'Offline library',
+  organizer: 'Page organizer',
   history: 'Recovery history',
   compare: 'Compare PDFs',
   search: 'Search PDF folder',
   study: 'Study sets',
   batch: 'Batch PDF tools'
 };
-
-function element(tag, text, parent) {
-  const item = document.createElement(tag);
-  if (text) item.textContent = text;
-  parent?.appendChild(item);
-  return item;
-}
-
-function button(text, parent, action) {
-  const item = element('button', text, parent);
-  item.type = 'button';
-  item.className = 'workspace-button';
-  item.addEventListener('click', action);
-  return item;
-}
-
-function field(parent, label, control) {
-  const item = element('label', label, parent);
-  item.appendChild(control);
-  return control;
-}
 
 function filesInput(parent, label, directory = false, multiple = false) {
   const input = element('input');
@@ -43,7 +33,7 @@ export class DocumentTools {
     this.app = app;
   }
 
-  open(selected = 'history') {
+  open(selected = 'dashboard') {
     this.dialog?.close();
     const dialog = this.dialog = element('dialog', '', document.body);
     dialog.className = 'document-tools-dialog';
@@ -51,18 +41,26 @@ export class DocumentTools {
     const heading = element('h2', 'Document tools', dialog);
     heading.id = 'document-tools-heading';
     button('Close', dialog, () => dialog.close()).classList.add('document-tools-close');
-    const navigation = element('nav', '', dialog);
+    const workspace = element('div', '', dialog);
+    workspace.className = 'document-tools-workspace';
+    const navigation = element('nav', '', workspace);
     navigation.setAttribute('aria-label', 'Document tools');
-    const content = element('section', '', dialog);
+    const content = element('section', '', workspace);
     const select = (name) => {
       this.job?.abort();
+      this.cleanupView?.();
+      this.cleanupView = null;
       for (const control of navigation.children) control.setAttribute('aria-pressed', String(control.textContent === tools[name]));
       content.replaceChildren();
-      this[name](content);
+      if (additionalViews[name]) additionalViews[name].call(this, content);
+      else this[name](content);
     };
     for (const [name, label] of Object.entries(tools)) button(label, navigation, () => select(name));
     dialog.addEventListener('close', () => {
-      if (dialog === this.dialog) this.job?.abort();
+      if (dialog === this.dialog) {
+        this.job?.abort();
+        this.cleanupView?.();
+      }
       dialog.remove();
     }, { once: true });
     select(selected);
@@ -236,6 +234,10 @@ export class DocumentTools {
       for (const cards of decks.values()) {
         const row = element('li', '', list);
         element('span', cards[0].source.title + ' · ' + cards.length + ' cards', row);
+        button('Export for Anki', row, () => {
+          const name = cards[0].source.title.replace(/\.pdf$/i, '');
+          this.app.downloadBlob(new Blob([ankiStudySet(cards)], { type: 'text/plain;charset=utf-8' }), name + ' - Anki.tsv');
+        });
         button('Review set', row, () => {
           this.dialog.close();
           this.app.quizEngine.startFlashcardReview(cards, (source) => this.openStudySource(source));

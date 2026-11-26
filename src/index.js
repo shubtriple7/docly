@@ -228,6 +228,64 @@ export class DoclyApp {
     if (isCurrent()) this.quizEngine.startInteractiveQuiz(questions, doc.title, false, contextText, isCurrent);
   }
 
+  async printActiveDocument() {
+    const doc = this.getActiveDocument();
+    if (!doc) {
+      this.toasts.show('Open a document to print.', 'info');
+      return;
+    }
+    if (doc.officeBytes || !['pdf', 'docx', 'xlsx', 'txt', 'html', 'htm'].includes(doc.type)) {
+      this.toasts.show('Printing is unavailable for this document type or preview.', 'info');
+      return;
+    }
+    if (document.getElementById('print-document')) return;
+    document.getElementById('file-menu-overlay')?.classList.add('hidden');
+    const output = document.createElement('div');
+    output.id = 'print-document';
+    document.body.appendChild(output);
+    let task;
+    try {
+      if (doc.type === 'pdf') {
+        let pdf = this.pdfViewer.pdfDoc;
+        if (!doc.sourceEncrypted) {
+          const bytes = await this.exporter.exportPdf(null, { download: false, preserveOriginal: true, forPrint: true });
+          if (!bytes) return;
+          task = window.pdfjsLib.getDocument({ data: bytes.slice() });
+          pdf = await task.promise;
+        }
+        if (!pdf) throw new Error('The PDF is still loading.');
+        for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+          const page = await pdf.getPage(pageNumber);
+          const original = page.getViewport({ scale: 1 });
+          const viewport = page.getViewport({ scale: Math.min(1.5, 1600 / Math.max(original.width, original.height)) });
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.ceil(viewport.width);
+          canvas.height = Math.ceil(viewport.height);
+          await page.render({ canvas, viewport, intent: 'print' }).promise;
+          const sheet = document.createElement('div');
+          sheet.className = 'docly-print-page';
+          sheet.appendChild(canvas);
+          output.appendChild(sheet);
+        }
+      } else {
+        const content = doc.type === 'xlsx' ? document.querySelector('.docly-sheet-table') : this.docxEditor.getEditorElement();
+        if (content) output.appendChild(content.cloneNode(true));
+      }
+      if (doc !== this.getActiveDocument()) return;
+      if (window.electronAPI?.printDocument) {
+        const result = await window.electronAPI.printDocument();
+        if (!result.success && !/cancel/i.test(result.error || '')) throw new Error(result.error || 'The print job failed.');
+      } else {
+        window.print();
+      }
+    } catch (error) {
+      this.toasts.show(`Print failed: ${error.message}`, 'error');
+    } finally {
+      output.remove();
+      if (task) await task.destroy().catch(() => {});
+    }
+  }
+
   registerCoreCommands() {
     // â”€â”€ FILE COMMANDS â”€â”€
     this.commands.register('file.new-doc', {
@@ -330,6 +388,13 @@ export class DoclyApp {
       category: 'File',
       shortcut: 'ctrl+shift+s',
       run: () => this.commands.execute('file.save')
+    });
+
+    this.commands.register('file.print', {
+      name: 'Print...',
+      category: 'File',
+      shortcut: 'ctrl+p',
+      run: () => this.printActiveDocument()
     });
 
     this.commands.register('file.export-docx', {
@@ -1462,6 +1527,7 @@ export class DoclyApp {
     this.commands.bindButton('hub-browse-computer-btn', 'file.open');
     this.commands.bindButton('workspace-restore-btn', 'file.restore-session');
     this.commands.bindButton('workspace-save-btn', 'file.save');
+    this.commands.bindButton('btn-file-tab-print', 'file.print');
     this.commands.bindButton('workspace-zoom-out', 'view.zoom-out');
     this.commands.bindButton('workspace-zoom-in', 'view.zoom-in');
     this.commands.bindButton('workspace-zoom-reset', 'view.zoom-100');
@@ -1659,6 +1725,9 @@ export class DoclyApp {
             break;
           case 'save-as':
             this.commands.execute('file.save-as');
+            break;
+          case 'print-doc':
+            this.commands.execute('file.print');
             break;
           case 'open-shortcuts':
             this.shortcutsModal.open();

@@ -13,6 +13,7 @@ const api = {
     return filePath ? ipcRenderer.invoke('file:open-selected', filePath) : null;
   },
   saveFileDialog: (defaultName) => ipcRenderer.invoke('dialog:save-document', defaultName),
+  printDocument: () => ipcRenderer.invoke('document:print'),
   saveFileBytes: (filePath, uint8Array) => ipcRenderer.invoke('file:save-bytes', { filePath, bytes: new Uint8Array(uint8Array) }),
   readFileBytes: (filePath) => ipcRenderer.invoke('file:read-bytes', filePath),
   getStudyData: () => ipcRenderer.invoke('store:get-study-data'),

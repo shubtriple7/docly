@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-11-25 - Fix All Ribbon Tabs & PDF Editing/Annotation Actions
+### Fixed
+- **Command Registry Context Crash**: Added `DoclyApp.getExecutionContext()` and automatic context resolution in `CommandRegistry.execute()` and `isCommandEnabled()`, fixing `TypeError: window.docly.getExecutionContext is not a function` that blocked every bound button across `Home`, `Insert`, `Review`, `View`, `PDF Tools`, `AI & Plugins`, and `File` backstage.
+- **Enforced `supportedTypes` UI State**: `CommandRegistry` now checks `supportedTypes` for both execution and button `.disabled` UI states (e.g., disabling Word-only `Table` insertion on PDFs).
+- **Insert Tab on PDF**: Added `insertImage()` (opens image file picker), `insertShape()`, `insertLink()` (CSP-safe modal instead of unsupported `window.prompt()`), draggable overlays, PDF-point persistence, and `PdfExporter` output rendering for shapes, images, links, sticky notes, and ink strokes.
+- **Home Tab Formatting on PDF**: Wired `Bold`, `Italic`, `Underline`, `Strike`, `Font Family`, `Font Size`, `A+`/`A-`, `Text Color`, `Highlight Color`, `Clear`, alignment, and `Cut`/`Copy`/`Paste` to operate on active/selected PDF inline text blocks via `TextEngine.applyFormatting()`.
+- **PDF Tools (`Highlighter` & `Ink Pen`) & Page Selector Mismatch**: Added `.pdf-page-wrapper` class and `data-page-number` on PDF page sheets, emitted `page:rendered`, updated `activePdfTool` state on mode switches, and implemented real interactive pointer drawing (`Ink Pen`) and click/drag highlighting (`Highlighter`) on PDF pages.
+- **Layout, Review, View & AI Tabs**: Added PDF page spacing/orientation controls, real PDF multi-page word count (`review.word-count`), inline PDF spellcheck toggle, two-page spread view toggle (`view.pagelayout`), accurate Fit Width/Fit Page sizing, real AI prompt dispatch for `Summarize`/`Exam Questions`/`Explain`, and PDF text extraction for quizzes.
+- **Replaced Unsupported `window.prompt()` Calls**: Created reusable CSP-safe `showInputModal()` (`src/ui/input-modal.js`) replacing all `window.prompt()` calls across Electron renderer modules.
+
+### Added
+- Automated End-to-End Ribbon Test Suite: `tests/ribbon-actions-tests.js` running under production `contextIsolation: true, sandbox: true` verifying all 7 ribbon tabs on an open PDF (7/7 PASS) and included in `tests/run-suite.js` (40/40 suites PASS).
+
+
 ## [1.0.1] - 2026-11-24 - Fix Document Opening, File Dialog Picker & Drag-and-Drop
 ### Fixed
 - **File Input Picker Activation**: Bound `change` listener to `#hidden-file-input` so selecting any file from the OS file dialog immediately parses and opens the file in a new tab.

@@ -1,3 +1,4 @@
+const { diagnosticArtifact } = require('./diagnostic-artifacts');
 /**
  * Docly Phase 2 Visual Evidence Capture
  * Captures clean visual proof of all Phase 2 capabilities:
@@ -13,7 +14,7 @@ const { PDFDocument } = require('pdf-lib');
 const fs = require('fs');
 const path = require('path');
 
-const artifactDir = 'C:/Users/gamin/.gemini/antigravity/brain/a0b2104f-3f55-4459-8b55-9725d8437c15';
+const artifactDir = diagnosticArtifact();
 
 app.whenReady().then(async () => {
   const win = new BrowserWindow({

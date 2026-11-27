@@ -1,16 +1,121 @@
 const { app, BrowserWindow, Menu, dialog, ipcMain, Notification } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const { createHash, randomUUID } = require('node:crypto');
 
 let mainWindow = null;
 let fileToOpenOnStartup = null;
+
+const MAX_DOCUMENT_BYTES = 128 * 1024 * 1024;
+const { pathToFileURL, fileURLToPath } = require('node:url');
+const documentUrl = pathToFileURL(path.join(__dirname, 'index.html')).href;
+const runtimeRoot = fs.realpathSync(__dirname);
+const runtimeFiles = new Set(['index.html', 'styles.css', 'sample-pdf.js', 'exporter.js']);
+
+function isRuntimeFile(url) {
+  if (url.hostname) return false;
+  try {
+    const filename = fs.realpathSync(fileURLToPath(url));
+    const relative = path.relative(runtimeRoot, filename).split(path.sep).join('/');
+    return runtimeFiles.has(relative) ||
+      /^(?:src|vendor|assets)\//.test(relative) ||
+      /^node_modules\/(?:pdfjs-dist|tesseract\.js)\//.test(relative);
+  } catch {
+    return false;
+  }
+}
+const saveGrants = new Map();
+let readGrants;
+
+function requireDocumentFrame(event) {
+  const sender = mainWindow?.webContents;
+  if (!sender || event.sender !== sender || event.senderFrame !== sender.mainFrame ||
+      event.senderFrame.url !== documentUrl) {
+    throw new Error('Unauthorized document request');
+  }
+}
+
+function getReadGrants() {
+  if (!readGrants) {
+    try {
+      const stored = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'document-grants.json'), 'utf8'));
+      readGrants = new Set(Array.isArray(stored) ? stored.filter((name) => typeof name === 'string' && path.isAbsolute(name)) : []);
+    } catch {
+      readGrants = new Set();
+    }
+  }
+  return readGrants;
+}
+
+function atomicWrite(filename, content) {
+  const temp = path.join(path.dirname(filename), '.docly-' + randomUUID() + '.tmp');
+  try {
+    fs.writeFileSync(temp, content, { flag: 'wx', flush: true });
+    fs.renameSync(temp, filename);
+  } finally {
+    fs.rmSync(temp, { force: true });
+  }
+}
+
+function authorizeRead(filePath) {
+  const grants = getReadGrants();
+  grants.delete(filePath);
+  grants.add(filePath);
+  if (grants.size > 500) grants.delete(grants.values().next().value);
+  const journal = path.join(app.getPath('userData'), 'document-grants.json');
+  try {
+    atomicWrite(journal, JSON.stringify([...grants]));
+  } catch (error) {
+    console.warn('Could not persist document access:', error.message);
+  }
+}
+
+function readDocument(filePath) {
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile() || stat.size > MAX_DOCUMENT_BYTES) throw new Error('Unsupported document size or type');
+    const bytes = Buffer.alloc(stat.size);
+    let offset = 0;
+    while (offset < bytes.length) {
+      const count = fs.readSync(fd, bytes, offset, bytes.length - offset, offset);
+      if (!count) break;
+      offset += count;
+    }
+    return new Uint8Array(bytes.subarray(0, offset));
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function openedDocument(selectedPath) {
+  const filePath = fs.realpathSync(selectedPath);
+  const bytes = readDocument(filePath);
+  authorizeRead(filePath);
+  return { filePath, fileName: path.basename(selectedPath), bytes };
+}
+
+function authorizeSave(event, selection) {
+  requireDocumentFrame(event);
+  if (selection.canceled || !selection.filePath) return null;
+  const filePath = path.join(fs.realpathSync(path.dirname(selection.filePath)), path.basename(selection.filePath));
+  for (const [name, expiry] of saveGrants) {
+    if (expiry < Date.now()) saveGrants.delete(name);
+  }
+  saveGrants.set(filePath, Date.now() + 5 * 60 * 1000);
+  return filePath;
+}
+
+function defaultSaveName(name, fallback) {
+  return typeof name === 'string' && name.length <= 255 ? path.basename(name) || fallback : fallback;
+}
 
 // Parse file argument if opened via Windows "Open with..." or double click
 if (process.argv.length >= 2) {
   const possibleFile = process.argv[1];
   if (possibleFile && !possibleFile.startsWith('--') && fs.existsSync(possibleFile)) {
     const ext = path.extname(possibleFile).toLowerCase();
-    if (['.pdf', '.docx', '.xlsx', '.pptx', '.txt', '.html', '.htm', '.csv'].includes(ext)) {
+    if (['.pdf', '.txt', '.html', '.htm'].includes(ext)) {
       fileToOpenOnStartup = possibleFile;
     }
   }
@@ -33,10 +138,27 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
       contextIsolation: true,
-      sandbox: false
+      sandbox: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+      webviewTag: false
     }
   });
 
+  const { webContents } = mainWindow;
+  webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  webContents.on('will-navigate', (event, url) => {
+    if (url !== documentUrl) event.preventDefault();
+  });
+  webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  webContents.session.setPermissionCheckHandler(() => false);
+  webContents.session.webRequest.onBeforeRequest(({ url }, callback) => {
+    const target = new URL(url);
+    const local = ['blob:', 'data:'].includes(target.protocol) ||
+      (target.protocol === 'file:' && isRuntimeFile(target)) ||
+      (target.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(target.hostname));
+    callback({ cancel: !local });
+  });
   mainWindow.loadFile(path.join(__dirname, 'index.html'));
 
   mainWindow.webContents.on('did-finish-load', () => {
@@ -49,19 +171,14 @@ function createWindow() {
   buildAppMenu();
 
   mainWindow.on('closed', () => {
+    saveGrants.clear();
     mainWindow = null;
   });
 }
 
 function loadFileIntoWindow(win, filePath) {
   try {
-    const data = fs.readFileSync(filePath);
-    const fileName = path.basename(filePath);
-    win.webContents.send('app:open-file', {
-      filePath,
-      fileName,
-      bytes: Array.from(new Uint8Array(data))
-    });
+    win.webContents.send('app:open-file', openedDocument(filePath));
   } catch (err) {
     console.error('Failed to read file:', err);
   }
@@ -220,36 +337,34 @@ function buildAppMenu() {
 }
 
 // IPC Handlers
-ipcMain.handle('dialog:open-document', async () => {
+async function openDocumentDialog(event) {
+  requireDocumentFrame(event);
   const res = await dialog.showOpenDialog(mainWindow, {
     title: 'Open Document in Docly',
     properties: ['openFile'],
     filters: [
-      { name: 'All Supported Documents', extensions: ['docx', 'xlsx', 'pptx', 'pdf', 'txt', 'html', 'csv'] },
-      { name: 'Word Documents (*.docx)', extensions: ['docx'] },
-      { name: 'Excel Spreadsheets (*.xlsx)', extensions: ['xlsx'] },
+      { name: 'Supported Documents', extensions: ['pdf', 'txt', 'html', 'htm'] },
       { name: 'PDF Documents (*.pdf)', extensions: ['pdf'] },
       { name: 'All Files (*.*)', extensions: ['*'] }
     ]
   });
+  requireDocumentFrame(event);
   if (res.canceled || res.filePaths.length === 0) return null;
-  const filePath = res.filePaths[0];
-  const bytes = fs.readFileSync(filePath);
-  return {
-    filePath,
-    fileName: path.basename(filePath),
-    bytes: Array.from(new Uint8Array(bytes))
-  };
-});
-
-ipcMain.handle('dialog:open-pdf', async () => {
-  return await ipcMain.handlers.get('dialog:open-document')();
+  return openedDocument(res.filePaths[0]);
+}
+ipcMain.handle('dialog:open-document', openDocumentDialog);
+ipcMain.handle('dialog:open-pdf', openDocumentDialog);
+ipcMain.handle('file:open-selected', (event, filePath) => {
+  requireDocumentFrame(event);
+  if (typeof filePath !== 'string' || !path.isAbsolute(filePath)) throw new Error('Invalid selected file');
+  return openedDocument(filePath);
 });
 
 ipcMain.handle('dialog:save-document', async (event, defaultName) => {
+  requireDocumentFrame(event);
   const res = await dialog.showSaveDialog(mainWindow, {
     title: 'Save Document As',
-    defaultPath: defaultName || 'Docly_Document.docx',
+    defaultPath: defaultSaveName(defaultName, 'Docly_Document.docx'),
     filters: [
       { name: 'Word Document (*.docx)', extensions: ['docx'] },
       { name: 'Excel Spreadsheet (*.xlsx)', extensions: ['xlsx'] },
@@ -258,21 +373,34 @@ ipcMain.handle('dialog:save-document', async (event, defaultName) => {
       { name: 'Plain Text (*.txt)', extensions: ['txt'] }
     ]
   });
-  return res.canceled ? null : res.filePath;
+  return authorizeSave(event, res);
 });
 
 ipcMain.handle('dialog:save-pdf', async (event, defaultName) => {
+  requireDocumentFrame(event);
   const res = await dialog.showSaveDialog(mainWindow, {
     title: 'Save Edited PDF',
-    defaultPath: defaultName || 'Edited_Document.pdf',
+    defaultPath: defaultSaveName(defaultName, 'Edited_Document.pdf'),
     filters: [{ name: 'PDF Documents', extensions: ['pdf'] }]
   });
-  return res.canceled ? null : res.filePath;
+  return authorizeSave(event, res);
 });
 
-ipcMain.handle('file:save-bytes', async (event, { filePath, bytes }) => {
+ipcMain.handle('file:save-bytes', async (event, payload) => {
   try {
-    fs.writeFileSync(filePath, Buffer.from(bytes));
+    requireDocumentFrame(event);
+    const { filePath, bytes } = payload || {};
+    const expiry = saveGrants.get(filePath);
+    if (!expiry || expiry < Date.now() ||
+        fs.realpathSync(path.dirname(filePath)) !== path.dirname(filePath)) {
+      throw new Error('Choose a destination with Save As first');
+    }
+    if (!(bytes instanceof Uint8Array) || bytes.byteLength > MAX_DOCUMENT_BYTES) {
+      throw new Error('Unsupported document data or size');
+    }
+    atomicWrite(filePath, bytes);
+    saveGrants.delete(filePath);
+    authorizeRead(filePath);
     return { success: true };
   } catch (err) {
     return { success: false, error: err.message };
@@ -281,8 +409,11 @@ ipcMain.handle('file:save-bytes', async (event, { filePath, bytes }) => {
 
 ipcMain.handle('file:read-bytes', async (event, filePath) => {
   try {
-    const data = fs.readFileSync(filePath);
-    return { success: true, bytes: Array.from(new Uint8Array(data)) };
+    requireDocumentFrame(event);
+    if (!getReadGrants().has(filePath) || fs.realpathSync(filePath) !== filePath) {
+      throw new Error('Select the document again to authorize access');
+    }
+    return { success: true, bytes: readDocument(filePath) };
   } catch (err) {
     return { success: false, error: err.message };
   }
@@ -294,42 +425,38 @@ const getStudyStorePaths = () => {
   return {
     storePath: path.join(userDataDir, 'docly_study_store.json'),
     backupPath: path.join(userDataDir, 'docly_study_store.bak'),
-    tempPath: path.join(userDataDir, 'docly_study_store.tmp'),
-    userDataDir
+
   };
 };
 
 ipcMain.handle('store:get-study-data', async () => {
   const { storePath, backupPath } = getStudyStorePaths();
-  try {
-    if (fs.existsSync(storePath)) {
-      const raw = fs.readFileSync(storePath, 'utf-8');
-      return JSON.parse(raw);
-    }
-  } catch (err) {
-    console.warn('Primary study store unreadable, attempting backup recovery:', err);
+  for (const filename of [storePath, backupPath]) {
     try {
-      if (fs.existsSync(backupPath)) {
-        const raw = fs.readFileSync(backupPath, 'utf-8');
-        return JSON.parse(raw);
+      return JSON.parse(fs.readFileSync(filename, 'utf8'));
+    } catch (error) {
+      if (error.code !== 'ENOENT') {
+        console.warn('Study store unreadable:', path.basename(filename), error.message);
       }
-    } catch (bakErr) {
-      console.warn('Backup study store also unreadable:', bakErr);
     }
   }
   return null;
 });
 
 ipcMain.handle('store:save-study-data', async (event, data) => {
-  const { storePath, backupPath, tempPath } = getStudyStorePaths();
+  const { storePath, backupPath } = getStudyStorePaths();
   try {
     const content = JSON.stringify(data, null, 2);
-    // 1. Write to temp file
-    fs.writeFileSync(tempPath, content, 'utf-8');
-    // 2. Atomic rename to target store
-    fs.renameSync(tempPath, storePath);
-    // 3. Create backup copy
-    fs.copyFileSync(storePath, backupPath);
+    let previous;
+    try {
+      previous = fs.readFileSync(storePath, 'utf8');
+      JSON.parse(previous);
+    } catch (error) {
+      if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+      previous = null;
+    }
+    if (previous !== null) atomicWrite(backupPath, previous);
+    atomicWrite(storePath, content);
     return { success: true };
   } catch (err) {
     console.error('Failed saving study data atomically:', err);
@@ -358,10 +485,16 @@ ipcMain.handle('system:get-userdata-path', async () => {
 });
 
 // ── EMBEDDING CACHE PER DOCUMENT FINGERPRINT ──
+function getEmbeddingCachePath(fingerprint) {
+  if (typeof fingerprint !== 'string' || !fingerprint.trim() || fingerprint.length > 1024) {
+    throw new TypeError('Invalid document fingerprint');
+  }
+  const filename = createHash('sha256').update(fingerprint).digest('hex') + '.json';
+  return path.join(app.getPath('userData'), 'embeddings', filename);
+}
 ipcMain.handle('store:get-embeddings', async (event, fingerprint) => {
   try {
-    const embeddingsDir = path.join(app.getPath('userData'), 'embeddings');
-    const filePath = path.join(embeddingsDir, `${fingerprint}.json`);
+    const filePath = getEmbeddingCachePath(fingerprint);
     if (fs.existsSync(filePath)) {
       return JSON.parse(fs.readFileSync(filePath, 'utf-8'));
     }
@@ -373,12 +506,16 @@ ipcMain.handle('store:get-embeddings', async (event, fingerprint) => {
 
 ipcMain.handle('store:save-embeddings', async (event, { fingerprint, data }) => {
   try {
-    const embeddingsDir = path.join(app.getPath('userData'), 'embeddings');
-    if (!fs.existsSync(embeddingsDir)) {
-      fs.mkdirSync(embeddingsDir, { recursive: true });
+    const filePath = getEmbeddingCachePath(fingerprint);
+    if (!Array.isArray(data) || data.some((vector) => !Array.isArray(vector) || vector.some((v) => !Number.isFinite(v)))) {
+      throw new TypeError('Invalid embedding vectors');
     }
-    const filePath = path.join(embeddingsDir, `${fingerprint}.json`);
-    fs.writeFileSync(filePath, JSON.stringify(data), 'utf-8');
+    const content = JSON.stringify(data);
+    if (Buffer.byteLength(content, 'utf8') > 32 * 1024 * 1024) {
+      throw new RangeError('Embedding cache entry exceeds 32 MiB');
+    }
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    atomicWrite(filePath, content);
     return { success: true };
   } catch (err) {
     console.warn('Failed saving embeddings cache:', err);
@@ -387,25 +524,33 @@ ipcMain.handle('store:save-embeddings', async (event, { fingerprint, data }) => 
 });
 
 // ── OLLAMA LOCAL SERVICE AUTO-START ──
-ipcMain.handle('ollama:start-service', async () => {
-  const { spawn } = require('child_process');
-  const candidates = [
-    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Ollama', 'ollama.exe'),
-    'C:\\Users\\gamin\\AppData\\Local\\Programs\\Ollama\\ollama.exe',
-    'ollama.exe',
-    'ollama'
-  ];
+let ollamaStartup = null;
+let ollamaChild = null;
 
-  for (const bin of candidates) {
-    try {
-      if (fs.existsSync(bin)) {
-        const proc = spawn(bin, ['serve'], { detached: true, stdio: 'ignore' });
-        proc.unref();
-        return { success: true, path: bin };
-      }
-    } catch {}
-  }
-  return { success: false, error: 'Ollama binary not found on local disk.' };
+ipcMain.handle('ollama:start-service', (event) => {
+  requireDocumentFrame(event);
+  if (ollamaStartup) return ollamaStartup;
+  if (ollamaChild && ollamaChild.exitCode === null) return { success: true };
+
+  const installRoots = [process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs'), process.env.ProgramFiles];
+  const executable = installRoots.filter((dir) => dir && path.isAbsolute(dir))
+    .map((dir) => path.join(dir, 'Ollama', 'ollama.exe')).find((file) => fs.existsSync(file));
+  if (!executable) return { success: false, error: 'Ollama was not found in a standard installation location.' };
+
+  const { spawn } = require('node:child_process');
+  ollamaStartup = new Promise((resolve) => {
+    const child = spawn(executable, ['serve'], { detached: true, stdio: 'ignore', windowsHide: true });
+    child.once('spawn', () => {
+      ollamaChild = child;
+      child.unref();
+      resolve({ success: true });
+    });
+    child.once('error', (error) => resolve({ success: false, error: error.message }));
+    child.once('exit', () => {
+      if (ollamaChild === child) ollamaChild = null;
+    });
+  }).finally(() => { ollamaStartup = null; });
+  return ollamaStartup;
 });
 
 // ── LOCAL CRASH LOGGING ──
@@ -456,9 +601,7 @@ function getSessionPath() {
 ipcMain.handle('session:save', async (event, sessionData) => {
   try {
     const sPath = getSessionPath();
-    const tmpPath = sPath + '.tmp';
-    fs.writeFileSync(tmpPath, JSON.stringify(sessionData, null, 2), 'utf-8');
-    fs.renameSync(tmpPath, sPath);
+    atomicWrite(sPath, JSON.stringify(sessionData, null, 2));
     return { success: true };
   } catch (err) {
     return { success: false, error: err.message };
@@ -507,9 +650,7 @@ ipcMain.handle('store:get-settings', async () => {
 ipcMain.handle('store:save-settings', async (event, settings) => {
   try {
     const p = getSettingsPath();
-    const tmp = p + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(settings, null, 2), 'utf-8');
-    fs.renameSync(tmp, p);
+    atomicWrite(p, JSON.stringify(settings, null, 2));
     return { success: true };
   } catch (err) {
     return { success: false, error: err.message };
@@ -546,7 +687,7 @@ app.on('before-quit', () => {
     if (fs.existsSync(sPath)) {
       const data = JSON.parse(fs.readFileSync(sPath, 'utf-8'));
       data.crashed = false;
-      fs.writeFileSync(sPath, JSON.stringify(data, null, 2), 'utf-8');
+      atomicWrite(sPath, JSON.stringify(data, null, 2));
     }
   } catch {}
 });

@@ -1,13 +1,12 @@
+const { fixtureBytes } = require('./pdf-fixtures');
 const { app, BrowserWindow } = require('electron');
-const fs = require('fs');
 
 app.whenReady().then(async () => {
   const win = new BrowserWindow({ show: false, webPreferences: { nodeIntegration: true, contextIsolation: false } });
   await win.loadURL('http://localhost:3000');
   await new Promise(r => setTimeout(r, 1000));
-  
-  const filePath = 'C:/Users/gamin/Downloads/Computer Networks Revision Notes for Repeated Questions.pdf';
-  const fileBytes = Array.from(fs.readFileSync(filePath));
+
+  const fileBytes = Array.from(await fixtureBytes('serif'));
   
   const blocks = await win.webContents.executeJavaScript(`
     (async () => {

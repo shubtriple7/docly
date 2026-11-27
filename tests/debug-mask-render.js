@@ -1,3 +1,5 @@
+const { diagnosticArtifact } = require('./diagnostic-artifacts');
+const { fixtureBytes } = require('./pdf-fixtures');
 const { app, BrowserWindow } = require('electron');
 const fs = require('fs');
 
@@ -16,8 +18,7 @@ app.whenReady().then(async () => {
   await win.loadURL('http://localhost:3000');
   await new Promise(r => setTimeout(r, 1200));
 
-  const filePath = 'C:/Users/gamin/Downloads/Computer Networks Revision Notes for Repeated Questions.pdf';
-  const fileBytes = Array.from(fs.readFileSync(filePath));
+  const fileBytes = Array.from(await fixtureBytes('serif'));
 
   await win.webContents.executeJavaScript(`
     (async () => {
@@ -31,7 +32,7 @@ app.whenReady().then(async () => {
 
   // Take screenshot of original title area
   const origImg = await win.webContents.capturePage({ x: 200, y: 150, width: 800, height: 350 });
-  fs.writeFileSync('C:/Users/gamin/.gemini/antigravity/brain/a0b2104f-3f55-4459-8b55-9725d8437c15/live_before_edit.png', origImg.toPNG());
+  fs.writeFileSync(diagnosticArtifact('live_before_edit.png'), origImg.toPNG());
 
   // Perform edit on line 2
   await win.webContents.executeJavaScript(`
@@ -52,7 +53,7 @@ app.whenReady().then(async () => {
 
   // Take screenshot of edited title area
   const editedImg = await win.webContents.capturePage({ x: 200, y: 150, width: 800, height: 350 });
-  fs.writeFileSync('C:/Users/gamin/.gemini/antigravity/brain/a0b2104f-3f55-4459-8b55-9725d8437c15/live_after_edit.png', editedImg.toPNG());
+  fs.writeFileSync(diagnosticArtifact('live_after_edit.png'), editedImg.toPNG());
 
   app.quit();
 });

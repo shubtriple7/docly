@@ -3,6 +3,7 @@
  * Central Application Coordinator
  */
 
+import './viewer/pdfjs.js';
 import { globalStore } from './core/store.js';
 import { globalEventBus } from './core/event-bus.js';
 import { globalCommandRegistry } from './core/command-registry.js';
@@ -35,6 +36,7 @@ import { SignatureManager } from './pdf-editor/signature-manager.js';
 import { SessionManager } from './core/session-manager.js';
 import { ShortcutsModal } from './ui/shortcuts-modal.js';
 import { AboutModal } from './ui/about-modal.js';
+import { showInputModal } from './ui/input-modal.js';
 
 export class DoclyApp {
   constructor() {
@@ -59,6 +61,8 @@ export class DoclyApp {
     this.study.setPdfViewer(this.pdfViewer);
     this.ai = new AiRouter(this.eventBus);
     this.sessionManager = new SessionManager(this.store, this.eventBus, this.toasts, this.tabManager);
+    this.sessionManager.reopenPdf = (doc, bytes) =>
+      this.openFileFromBytes(doc.title, bytes, null, doc.filePath, doc.edits);
     this.palette = new CommandPalette(this.commands, this.store, this.eventBus);
     this.ribbon = new RibbonBar(this.store, this.eventBus, this.commands);
     this.hub = new HubView(this.store, this.eventBus, this.tabManager);
@@ -75,8 +79,56 @@ export class DoclyApp {
     this.pdfViewer.setFormEngine(this.formEngine);
     this.pdfViewer.setOcrEngine(this.ocrEngine);
     this.signatures.setPdfViewer(this.pdfViewer);
+    this.annotations.setPdfViewer(this.pdfViewer);
+    this.annotations.setStudyManager(this.study);
     this.thumbnails.setPageManager(this.pageManager);
     this.sheetGrid = null;
+    this.submitAiPrompt = null;
+  }
+
+  getExecutionContext(extra = {}) {
+    return {
+      activeDoc: this.getActiveDocument(),
+      store: this.store,
+      toasts: this.toasts,
+      eventBus: this.eventBus,
+      ...extra
+    };
+  }
+
+  async extractActivePdfText(maxPages = 20) {
+    const pdfDoc = this.pdfViewer && this.pdfViewer.pdfDoc;
+    if (!pdfDoc) return { text: '', numPages: 0 };
+    const limit = Math.min(pdfDoc.numPages || 0, maxPages);
+    const parts = [];
+    for (let i = 1; i <= limit; i++) {
+      try {
+        const page = await pdfDoc.getPage(i);
+        const tc = await page.getTextContent();
+        parts.push(tc.items.map((it) => it.str).join(' '));
+      } catch {}
+    }
+    return { text: parts.join('\n\n'), numPages: pdfDoc.numPages || 0 };
+  }
+
+  applyHomeFormat(action, value, docxCallback) {
+    const active = this.getActiveDocument();
+    if (active && active.type === 'pdf') {
+      if (action === 'highlight-color' && value) {
+        this.annotations.highlightColor = value;
+        const sel = window.getSelection();
+        if (sel && !sel.isCollapsed && sel.toString().trim()) {
+          this.study.highlightCurrentSelection(this.study.activeTag || 'concept');
+          return;
+        }
+      }
+      const applied = this.textEngine.applyFormatting(action, value);
+      if (!applied) {
+        this.toasts.show('Click any PDF text line to edit first before applying formatting.', 'info', 2200);
+      }
+      return;
+    }
+    docxCallback();
   }
 
   // Compatibility getter/setters for legacy scripts
@@ -197,10 +249,31 @@ export class DoclyApp {
       name: 'Save Document',
       category: 'File',
       shortcut: 'ctrl+s',
-      run: () => {
+      run: async () => {
         const active = this.getActiveDocument();
-        if (active) {
+        if (!active || active.type !== 'pdf' || !active.pdfBytes) {
+          this.toasts.show('Save is available for open PDF documents.', 'warning');
+          return;
+        }
+        try {
+          const api = window.electronAPI;
+          if (!api?.saveFileDialog || !api.saveFileBytes) {
+            const bytes = await this.exporter.exportPdf();
+            if (bytes) this.toasts.show('PDF download started.', 'info');
+            return;
+          }
+          const target = await api.saveFileDialog(active.title);
+          if (!target || this.getActiveDocument() !== active) return;
+          const bytes = await this.exporter.exportPdf(null, { download: false });
+          if (!bytes) return;
+          const result = await api.saveFileBytes(target, bytes);
+          if (!result.success) throw new Error(result.error || 'Could not write the PDF');
+          active.filePath = target;
+          active.isModified = false;
+          this.hub.recordRecent(active);
           this.toasts.show(`Saved ${active.title}`, 'success');
+        } catch (error) {
+          this.toasts.show(`Save failed: ${error.message}`, 'error');
         }
       }
     });
@@ -209,11 +282,7 @@ export class DoclyApp {
       name: 'Export as Word (.docx)',
       category: 'File',
       run: () => {
-        const active = this.getActiveDocument();
-        const content = active ? (active.content || 'Docly Document Content') : 'Docly Document';
-        const blob = new Blob([content], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
-        this.downloadBlob(blob, `${(active && active.title) || 'Document'}.docx`);
-        this.toasts.show('Exported as Word document', 'success');
+        this.toasts.show('Word export is unavailable. Export as plain text or HTML instead.', 'warning');
       }
     });
 
@@ -223,7 +292,11 @@ export class DoclyApp {
       run: async () => {
         const active = this.getActiveDocument();
         if (active && active.type === 'pdf') {
-          await this.exporter.exportPdf();
+          try {
+            await this.exporter.exportPdf();
+          } catch (error) {
+            this.toasts.show(`PDF export failed: ${error.message}`, 'error');
+          }
         } else {
           this.toasts.show('Generating PDF export...', 'info');
           const { PDFDocument, rgb, StandardFonts } = window.PDFLib || (await import('../vendor/pdf-lib.min.js'));
@@ -306,10 +379,20 @@ export class DoclyApp {
         const active = this.getActiveDocument();
         if (active && active.type === 'xlsx' && this.sheetGrid) {
           this.sheetGrid.cutSelection();
+          this.toasts.show('Cut to clipboard', 'info');
+        } else if (active && active.type === 'pdf') {
+          const activeEl = document.activeElement;
+          const isEditable = activeEl && (activeEl.isContentEditable || activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA');
+          if (!isEditable) {
+            this.toasts.show('Click a PDF text line to edit before cutting.', 'info');
+            return;
+          }
+          document.execCommand('cut');
+          this.toasts.show('Cut to clipboard', 'info');
         } else {
           document.execCommand('cut');
+          this.toasts.show('Cut to clipboard', 'info');
         }
-        this.toasts.show('Cut to clipboard', 'info');
       }
     });
 
@@ -317,14 +400,30 @@ export class DoclyApp {
       name: 'Copy',
       category: 'Edit',
       shortcut: 'ctrl+c',
-      run: () => {
+      run: async () => {
         const active = this.getActiveDocument();
         if (active && active.type === 'xlsx' && this.sheetGrid) {
           this.sheetGrid.copySelection();
+          this.toasts.show('Copied to clipboard', 'info');
+        } else if (active && active.type === 'pdf') {
+          const selText = window.getSelection()?.toString() || '';
+          const activeEl = document.activeElement;
+          const isInput = activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA');
+          const textToCopy = selText || (isInput ? activeEl.value.slice(activeEl.selectionStart, activeEl.selectionEnd) : '');
+          if (!textToCopy) {
+            this.toasts.show('Select text or click a PDF text line to copy.', 'info');
+            return;
+          }
+          try {
+            await navigator.clipboard.writeText(textToCopy);
+          } catch {
+            document.execCommand('copy');
+          }
+          this.toasts.show('Copied to clipboard', 'info');
         } else {
           document.execCommand('copy');
+          this.toasts.show('Copied to clipboard', 'info');
         }
-        this.toasts.show('Copied to clipboard', 'info');
       }
     });
 
@@ -332,14 +431,29 @@ export class DoclyApp {
       name: 'Paste',
       category: 'Edit',
       shortcut: 'ctrl+v',
-      run: () => {
+      run: async () => {
         const active = this.getActiveDocument();
         if (active && active.type === 'xlsx' && this.sheetGrid) {
           this.sheetGrid.pasteSelection();
+          this.toasts.show('Pasted', 'info');
+        } else if (active && active.type === 'pdf') {
+          const activeEl = document.activeElement;
+          const isEditable = activeEl && (activeEl.isContentEditable || activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA');
+          if (!isEditable) {
+            this.toasts.show('Click any PDF text line to edit before pasting.', 'info');
+            return;
+          }
+          try {
+            const clip = await navigator.clipboard.readText();
+            if (clip) document.execCommand('insertText', false, clip);
+          } catch {
+            document.execCommand('paste');
+          }
+          this.toasts.show('Pasted', 'info');
         } else {
           document.execCommand('paste');
+          this.toasts.show('Pasted', 'info');
         }
-        this.toasts.show('Pasted', 'info');
       }
     });
 
@@ -376,24 +490,24 @@ export class DoclyApp {
       name: 'Increase Font Size',
       category: 'Format',
       supportedTypes: ['docx', 'xlsx', 'pptx', 'pdf'],
-      run: () => this.docxEditor.growFontSize()
+      run: () => this.applyHomeFormat('font-grow', null, () => this.docxEditor.growFontSize())
     });
 
     this.commands.register('format.font-shrink', {
       name: 'Decrease Font Size',
       category: 'Format',
       supportedTypes: ['docx', 'xlsx', 'pptx', 'pdf'],
-      run: () => this.docxEditor.shrinkFontSize()
+      run: () => this.applyHomeFormat('font-shrink', null, () => this.docxEditor.shrinkFontSize())
     });
 
     this.commands.register('format.clear', {
       name: 'Clear Formatting',
       category: 'Format',
       supportedTypes: ['docx', 'xlsx', 'pptx', 'pdf'],
-      run: () => {
+      run: () => this.applyHomeFormat('clear', null, () => {
         this.docxEditor.clearFormatting();
         this.toasts.show('Formatting cleared', 'info');
-      }
+      })
     });
 
     this.commands.register('format.bold', {
@@ -401,7 +515,7 @@ export class DoclyApp {
       category: 'Format',
       shortcut: 'ctrl+b',
       supportedTypes: ['all'],
-      run: () => this.docxEditor.toggleBold()
+      run: () => this.applyHomeFormat('bold', null, () => this.docxEditor.toggleBold())
     });
 
     this.commands.register('format.italic', {
@@ -409,7 +523,7 @@ export class DoclyApp {
       category: 'Format',
       shortcut: 'ctrl+i',
       supportedTypes: ['all'],
-      run: () => this.docxEditor.toggleItalic()
+      run: () => this.applyHomeFormat('italic', null, () => this.docxEditor.toggleItalic())
     });
 
     this.commands.register('format.underline', {
@@ -417,21 +531,23 @@ export class DoclyApp {
       category: 'Format',
       shortcut: 'ctrl+u',
       supportedTypes: ['all'],
-      run: () => this.docxEditor.toggleUnderline()
+      run: () => this.applyHomeFormat('underline', null, () => this.docxEditor.toggleUnderline())
     });
 
     this.commands.register('format.strike', {
       name: 'Strikethrough',
       category: 'Format',
       supportedTypes: ['all'],
-      run: () => this.docxEditor.toggleStrikethrough()
+      run: () => this.applyHomeFormat('strike', null, () => this.docxEditor.toggleStrikethrough())
     });
 
     this.commands.register('format.font-family', {
       name: 'Change Font Family',
       category: 'Format',
       run: (ctx) => {
-        if (ctx && ctx.value) this.docxEditor.setFontFamily(ctx.value);
+        if (ctx && ctx.value) {
+          this.applyHomeFormat('font-family', ctx.value, () => this.docxEditor.setFontFamily(ctx.value));
+        }
       }
     });
 
@@ -439,7 +555,9 @@ export class DoclyApp {
       name: 'Change Font Size',
       category: 'Format',
       run: (ctx) => {
-        if (ctx && ctx.value) this.docxEditor.setFontSize(ctx.value);
+        if (ctx && ctx.value) {
+          this.applyHomeFormat('font-size', ctx.value, () => this.docxEditor.setFontSize(ctx.value));
+        }
       }
     });
 
@@ -447,7 +565,9 @@ export class DoclyApp {
       name: 'Text Color',
       category: 'Format',
       run: (ctx) => {
-        if (ctx && ctx.value) this.docxEditor.setTextColor(ctx.value);
+        if (ctx && ctx.value) {
+          this.applyHomeFormat('text-color', ctx.value, () => this.docxEditor.setTextColor(ctx.value));
+        }
       }
     });
 
@@ -455,56 +575,86 @@ export class DoclyApp {
       name: 'Highlight Color',
       category: 'Format',
       run: (ctx) => {
-        if (ctx && ctx.value) this.docxEditor.setHighlightColor(ctx.value);
+        if (ctx && ctx.value) {
+          this.applyHomeFormat('highlight-color', ctx.value, () => this.docxEditor.setHighlightColor(ctx.value));
+        }
       }
     });
 
     this.commands.register('format.align-left', {
       name: 'Align Left',
       category: 'Paragraph',
-      run: () => this.docxEditor.alignLeft()
+      run: () => this.applyHomeFormat('align-left', null, () => this.docxEditor.alignLeft())
     });
 
     this.commands.register('format.align-center', {
       name: 'Align Center',
       category: 'Paragraph',
-      run: () => this.docxEditor.alignCenter()
+      run: () => this.applyHomeFormat('align-center', null, () => this.docxEditor.alignCenter())
     });
 
     this.commands.register('format.align-right', {
       name: 'Align Right',
       category: 'Paragraph',
-      run: () => this.docxEditor.alignRight()
+      run: () => this.applyHomeFormat('align-right', null, () => this.docxEditor.alignRight())
     });
 
     this.commands.register('format.align-justify', {
       name: 'Justify',
       category: 'Paragraph',
-      run: () => this.docxEditor.alignJustify()
+      run: () => this.applyHomeFormat('align-justify', null, () => this.docxEditor.alignJustify())
     });
 
     this.commands.register('format.bullets', {
       name: 'Bullets',
       category: 'Paragraph',
-      run: () => this.docxEditor.toggleBullets()
+      run: () => {
+        const active = this.getActiveDocument();
+        if (active && active.type === 'pdf') {
+          this.toasts.show('Bulleted lists are for Document (.docx) mode; click a PDF line to edit text.', 'info');
+          return;
+        }
+        this.docxEditor.toggleBullets();
+      }
     });
 
     this.commands.register('format.numbers', {
       name: 'Numbering',
       category: 'Paragraph',
-      run: () => this.docxEditor.toggleNumbering()
+      run: () => {
+        const active = this.getActiveDocument();
+        if (active && active.type === 'pdf') {
+          this.toasts.show('Numbered lists are for Document (.docx) mode; click a PDF line to edit text.', 'info');
+          return;
+        }
+        this.docxEditor.toggleNumbering();
+      }
     });
 
     this.commands.register('format.indent-less', {
       name: 'Decrease Indent',
       category: 'Paragraph',
-      run: () => this.docxEditor.outdent()
+      run: () => {
+        const active = this.getActiveDocument();
+        if (active && active.type === 'pdf') {
+          this.toasts.show('Paragraph indentation applies to Document (.docx) files.', 'info');
+          return;
+        }
+        this.docxEditor.outdent();
+      }
     });
 
     this.commands.register('format.indent-more', {
       name: 'Increase Indent',
       category: 'Paragraph',
-      run: () => this.docxEditor.indent()
+      run: () => {
+        const active = this.getActiveDocument();
+        if (active && active.type === 'pdf') {
+          this.toasts.show('Paragraph indentation applies to Document (.docx) files.', 'info');
+          return;
+        }
+        this.docxEditor.indent();
+      }
     });
 
     this.commands.register('format.apply-style', {
@@ -512,6 +662,15 @@ export class DoclyApp {
       category: 'Format',
       run: (ctx) => {
         const style = ctx && ctx.style;
+        const active = this.getActiveDocument();
+        if (active && active.type === 'pdf') {
+          const sizeMap = { p: '11', h1: '24', h2: '18', h3: '14', title: '28', quote: '12' };
+          this.applyHomeFormat('font-size', sizeMap[style] || '11', () => {});
+          if (style === 'h1' || style === 'h2' || style === 'h3' || style === 'title') {
+            this.textEngine.applyFormatting('bold', true);
+          }
+          return;
+        }
         if (style === 'p') document.execCommand('formatBlock', false, '<p>');
         else if (style === 'h1') document.execCommand('formatBlock', false, '<h1>');
         else if (style === 'h2') document.execCommand('formatBlock', false, '<h2>');
@@ -611,19 +770,41 @@ export class DoclyApp {
       category: 'Layout',
       run: (ctx) => {
         const val = (ctx && ctx.value) || 'normal';
-        const body = document.getElementById('active-document-body');
-        if (body) {
-          body.style.padding = val === 'narrow' ? '30px' : val === 'wide' ? '80px' : '50px';
+        const active = this.getActiveDocument();
+        if (active && active.type === 'pdf') {
+          const mount = document.getElementById('pdf-pages-mount');
+          if (mount) {
+            const gap = val === 'narrow' ? '8px' : val === 'wide' ? '44px' : '20px';
+            mount.style.gap = gap;
+            mount.style.padding = val === 'narrow' ? '8px' : val === 'wide' ? '36px' : '20px';
+          }
+        } else {
+          const body = document.getElementById('active-document-body');
+          if (body) {
+            body.style.padding = val === 'narrow' ? '30px' : val === 'wide' ? '80px' : '50px';
+          }
         }
-        this.toasts.show(`Margins set to ${val}`, 'info');
+        this.toasts.show(`Page spacing / margins set to ${val}`, 'info');
       }
     });
 
     this.commands.register('layout.orientation', {
       name: 'Page Orientation',
       category: 'Layout',
-      run: (ctx) => {
+      run: async (ctx) => {
         const val = (ctx && ctx.value) || 'portrait';
+        const active = this.getActiveDocument();
+        if (active && active.type === 'pdf') {
+          const pNum = this.pageManager.getCurrentPageNum();
+          const vp = this.pdfViewer.pageViewports.get(pNum);
+          const isLandscape = vp ? vp.width > vp.height : false;
+          if ((val === 'landscape' && !isLandscape) || (val === 'portrait' && isLandscape)) {
+            await this.pageManager.rotatePage(pNum, 90);
+          } else {
+            this.toasts.show(`Page ${pNum} is already ${val}`, 'info');
+          }
+          return;
+        }
         const sheet = document.querySelector('.a4-page-sheet');
         if (sheet) {
           if (val === 'landscape') {
@@ -643,6 +824,16 @@ export class DoclyApp {
       category: 'Layout',
       run: (ctx) => {
         const val = (ctx && ctx.value) || 'a4';
+        const sheet = document.querySelector('.a4-page-sheet');
+        if (sheet) {
+          if (val === 'letter') {
+            sheet.style.width = '215.9mm';
+            sheet.style.minHeight = '279.4mm';
+          } else {
+            sheet.style.width = '210mm';
+            sheet.style.minHeight = '297mm';
+          }
+        }
         this.toasts.show(`Paper size set to ${val.toUpperCase()}`, 'info');
       }
     });
@@ -651,13 +842,31 @@ export class DoclyApp {
     this.commands.register('review.word-count', {
       name: 'Word Count Statistics',
       category: 'Review',
-      run: () => this.docxEditor.showWordCountDialog()
+      run: async () => {
+        const active = this.getActiveDocument();
+        if (active && active.type === 'pdf' && this.pdfViewer.pdfDoc) {
+          const { text, numPages } = await this.extractActivePdfText(50);
+          this.docxEditor.showWordCountDialog(text, numPages);
+          return;
+        }
+        this.docxEditor.showWordCountDialog();
+      }
     });
 
     this.commands.register('review.spellcheck', {
       name: 'Toggle Spell Check',
       category: 'Review',
-      run: () => this.docxEditor.toggleSpellCheck()
+      run: () => {
+        const active = this.getActiveDocument();
+        if (active && active.type === 'pdf') {
+          const next = !this.textEngine.spellcheckEnabled;
+          this.textEngine.setSpellcheck(next);
+          document.getElementById('btn-spellcheck-toggle')?.classList.toggle('active', next);
+          this.toasts.show(`Inline PDF spell check ${next ? 'enabled' : 'disabled'}`, 'info');
+          return;
+        }
+        this.docxEditor.toggleSpellCheck();
+      }
     });
 
     // ── VIEW COMMANDS ──
@@ -665,8 +874,20 @@ export class DoclyApp {
       name: 'Page Layout View',
       category: 'View',
       run: () => {
-        document.getElementById('btn-view-pagelayout')?.classList.add('active');
-        this.toasts.show('Page Layout view enabled', 'info');
+        const mount = document.getElementById('pdf-pages-mount');
+        const btn = document.getElementById('btn-view-pagelayout');
+        if (mount) {
+          const twoUp = mount.classList.toggle('two-page-spread');
+          mount.style.display = 'flex';
+          mount.style.flexDirection = twoUp ? 'row' : 'column';
+          mount.style.flexWrap = twoUp ? 'wrap' : 'nowrap';
+          mount.style.justifyContent = 'center';
+          btn?.classList.toggle('active', !twoUp);
+          this.toasts.show(twoUp ? 'Two-page spread layout enabled' : 'Single-page vertical layout enabled', 'info');
+        } else {
+          btn?.classList.add('active');
+          this.toasts.show('Page Layout view enabled', 'info');
+        }
       }
     });
 
@@ -678,6 +899,7 @@ export class DoclyApp {
         if (stage) {
           const isDark = stage.classList.toggle('dark-canvas');
           stage.style.backgroundColor = isDark ? '#1a1d21' : '';
+          document.getElementById('btn-view-darkmode')?.classList.toggle('active', isDark);
           this.toasts.show(`Dark Canvas ${isDark ? 'enabled' : 'disabled'}`, 'info');
         }
       }
@@ -707,13 +929,29 @@ export class DoclyApp {
     this.commands.register('view.zoom-fit-width', {
       name: 'Zoom: Fit Width',
       category: 'View',
-      run: () => this.zoom.fitWidth(document.getElementById('editor-stage'))
+      run: () => {
+        let contentW = 794;
+        const pNum = this.pageManager.getCurrentPageNum();
+        const vp = this.pdfViewer.pageViewports.get(pNum);
+        if (vp && vp.scale) {
+          contentW = (vp.width / vp.scale) * this.pdfViewer.baseScale;
+        }
+        this.zoom.fitWidth(document.getElementById('editor-stage'), contentW);
+      }
     });
 
     this.commands.register('view.zoom-fit-page', {
       name: 'Zoom: Fit Page',
       category: 'View',
-      run: () => this.zoom.fitPage(document.getElementById('editor-stage'))
+      run: () => {
+        let contentH = 1123;
+        const pNum = this.pageManager.getCurrentPageNum();
+        const vp = this.pdfViewer.pageViewports.get(pNum);
+        if (vp && vp.scale) {
+          contentH = (vp.height / vp.scale) * this.pdfViewer.baseScale;
+        }
+        this.zoom.fitPage(document.getElementById('editor-stage'), contentH);
+      }
     });
 
     // ── PDF TOOLS COMMANDS ──
@@ -723,9 +961,11 @@ export class DoclyApp {
       supportedTypes: ['pdf'],
       disabledReason: 'Only available in PDF editing mode',
       run: () => {
+        this.store.setState({ activePdfTool: 'edit' });
         document.getElementById('btn-pdf-mode-edit')?.classList.add('active');
         document.getElementById('btn-pdf-mode-highlight')?.classList.remove('active');
         document.getElementById('btn-pdf-mode-draw')?.classList.remove('active');
+        this.annotations.setTool('select');
         this.toasts.show('Text editing active. Click any line to edit.', 'info');
       }
     });
@@ -736,11 +976,17 @@ export class DoclyApp {
       supportedTypes: ['pdf'],
       disabledReason: 'Only available in PDF mode',
       run: () => {
+        this.store.setState({ activePdfTool: 'highlight' });
         document.getElementById('btn-pdf-mode-highlight')?.classList.add('active');
         document.getElementById('btn-pdf-mode-edit')?.classList.remove('active');
         document.getElementById('btn-pdf-mode-draw')?.classList.remove('active');
         this.annotations.setTool('highlight');
-        this.toasts.show('Highlighter active', 'info');
+        const sel = window.getSelection();
+        if (sel && !sel.isCollapsed && sel.toString().trim()) {
+          this.study.highlightCurrentSelection(this.study.activeTag || 'concept');
+        } else {
+          this.toasts.show('Highlighter active: click a line or drag over text to highlight.', 'info');
+        }
       }
     });
 
@@ -750,11 +996,12 @@ export class DoclyApp {
       supportedTypes: ['pdf'],
       disabledReason: 'Only available in PDF mode',
       run: () => {
+        this.store.setState({ activePdfTool: 'ink' });
         document.getElementById('btn-pdf-mode-draw')?.classList.add('active');
         document.getElementById('btn-pdf-mode-edit')?.classList.remove('active');
         document.getElementById('btn-pdf-mode-highlight')?.classList.remove('active');
         this.annotations.setTool('ink');
-        this.toasts.show('Ink drawing active', 'info');
+        this.toasts.show('Ink pen active: drag anywhere on the page to draw.', 'info');
       }
     });
 
@@ -833,9 +1080,14 @@ export class DoclyApp {
       category: 'PDF Tools',
       supportedTypes: ['pdf'],
       disabledReason: 'Only available in PDF mode',
-      run: () => {
-        const range = prompt('Enter page ranges to split (e.g. 1-2, 3-5):', '1');
-        if (range) this.pageManager.splitByRange(range);
+      run: async () => {
+        const range = await showInputModal({
+          title: 'Split PDF by Page Range',
+          label: 'Enter page ranges (e.g. 1-2, 3-5):',
+          defaultValue: '1',
+          confirmText: 'Split PDF'
+        });
+        if (range && range.trim()) this.pageManager.splitByRange(range.trim());
       }
     });
 
@@ -878,7 +1130,12 @@ export class DoclyApp {
       category: 'AI',
       run: () => {
         this.toggleAiDrawer(true);
-        this.toasts.show('AI Summary ready in assistant panel', 'info');
+        const prompt = 'Summarize the essential topics in this document with key takeaways and page citations.';
+        if (typeof this.submitAiPrompt === 'function') {
+          this.submitAiPrompt(prompt);
+        } else {
+          this.toasts.show('AI Summary triggered in assistant panel', 'info');
+        }
       }
     });
 
@@ -887,7 +1144,12 @@ export class DoclyApp {
       category: 'AI',
       run: () => {
         this.toggleAiDrawer(true);
-        this.toasts.show('Generated exam questions in assistant panel', 'info');
+        const prompt = 'Generate 5-mark and 10-mark exam questions with marking schemes from this document.';
+        if (typeof this.submitAiPrompt === 'function') {
+          this.submitAiPrompt(prompt);
+        } else {
+          this.toasts.show('Generating exam questions in assistant panel', 'info');
+        }
       }
     });
 
@@ -896,7 +1158,12 @@ export class DoclyApp {
       category: 'AI',
       run: () => {
         this.toggleAiDrawer(true);
-        this.toasts.show('Concept explanations generated', 'info');
+        const prompt = 'Explain the core technical concepts in this document clearly with examples.';
+        if (typeof this.submitAiPrompt === 'function') {
+          this.submitAiPrompt(prompt);
+        } else {
+          this.toasts.show('Explaining concepts in assistant panel', 'info');
+        }
       }
     });
 
@@ -907,9 +1174,15 @@ export class DoclyApp {
         const doc = this.store.getState().documents.find((d) => d.id === this.store.getState().activeDocId);
         const title = doc ? doc.title : 'Revision Quiz';
         const highlights = this.study.getAllHighlights();
-        const contextText = highlights.length > 0 ?
-          highlights.map((h) => `${this.study.getTag(h.tag).label}: ${h.text}\nNote: ${h.note}`).join('\n\n') :
-          'Computer Networks protocols and architecture.';
+        let contextText = highlights.length > 0 ?
+          highlights.map((h) => `${this.study.getTag(h.tag).label}: ${h.text}\nNote: ${h.note}`).join('\n\n') : '';
+        if (!contextText && doc && doc.type === 'pdf') {
+          const extracted = await this.extractActivePdfText(5);
+          contextText = extracted.text.slice(0, 4000);
+        }
+        if (!contextText) {
+          contextText = document.getElementById('active-document-body')?.innerText || 'Document study concepts and core definitions.';
+        }
         this.toasts.show('Generating quiz...', 'info', 1500);
         const questions = await this.quizEngine.generateQuestions({ contextText, questionType: 'mcq', count: 5 });
         this.quizEngine.startInteractiveQuiz(questions, title);
@@ -980,9 +1253,15 @@ export class DoclyApp {
         const doc = this.store.getState().documents.find((d) => d.id === this.store.getState().activeDocId);
         const title = doc ? doc.title : 'Revision';
         const highlights = this.study.getAllHighlights();
-        const contextText = highlights.length > 0 ?
-          highlights.map((h) => `${this.study.getTag(h.tag).label}: ${h.text}\nNote: ${h.note}`).join('\n\n') :
-          'Computer Networks architecture and protocols.';
+        let contextText = highlights.length > 0 ?
+          highlights.map((h) => `${this.study.getTag(h.tag).label}: ${h.text}\nNote: ${h.note}`).join('\n\n') : '';
+        if (!contextText && doc && doc.type === 'pdf') {
+          const extracted = await this.extractActivePdfText(5);
+          contextText = extracted.text.slice(0, 4000);
+        }
+        if (!contextText) {
+          contextText = document.getElementById('active-document-body')?.innerText || 'Document concepts and architecture.';
+        }
         this.toasts.show('Generating revision quiz...', 'info', 1500);
         const questions = await this.quizEngine.generateQuestions({ contextText, questionType: 'mcq', count: 5 });
         this.quizEngine.startInteractiveQuiz(questions, title);
@@ -1115,6 +1394,7 @@ export class DoclyApp {
     const shouldOpen = forceOpen !== null ? forceOpen : drawer.classList.contains('hidden');
     if (shouldOpen) {
       drawer.classList.remove('hidden');
+      this.ai.refreshOnboardingStatus();
     } else {
       drawer.classList.add('hidden');
     }
@@ -1171,7 +1451,7 @@ export class DoclyApp {
 
     document.getElementById('btn-file-tab-open')?.addEventListener('click', (e) => {
       e.preventDefault();
-      document.getElementById('file-menu-overlay')?.classList.remove('open');
+      document.getElementById('file-menu-overlay')?.classList.add('hidden');
       this.openFileDialogPrompt();
     });
 
@@ -1254,7 +1534,8 @@ export class DoclyApp {
       if (stream) {
         const uBubble = document.createElement('div');
         uBubble.className = 'ai-bubble user';
-        uBubble.innerHTML = `<div class="ai-bubble-avatar">You</div><div class="ai-bubble-content"><p>${promptText}</p></div>`;
+        uBubble.innerHTML = '<div class="ai-bubble-avatar">You</div><div class="ai-bubble-content"><p></p></div>';
+        uBubble.querySelector('p').textContent = promptText;
         stream.appendChild(uBubble);
       }
 
@@ -1269,23 +1550,14 @@ export class DoclyApp {
         stream.scrollTop = stream.scrollHeight;
       }
 
-      const activeDoc = this.getActiveDocument();
-      let docContext = '';
-      if (activeDoc && activeDoc.type === 'pdf' && this.pdfViewer.pdfDoc) {
-        try {
-          const p1 = await this.pdfViewer.pdfDoc.getPage(1);
-          const tc = await p1.getTextContent();
-          docContext = tc.items.map((i) => i.str).join(' ');
-        } catch {}
-      }
-
-      await this.ai.ask(promptText, docContext, (chunk, full) => {
+      await this.ai.ask(promptText, '', (chunk, full) => {
         if (aContent) {
           aContent.innerHTML = this.ai.formatWithCitations(full);
           if (stream) stream.scrollTop = stream.scrollHeight;
         }
       });
     };
+    this.submitAiPrompt = submitAiPrompt;
 
     document.getElementById('ai-submit-prompt-btn')?.addEventListener('click', () => {
       const input = document.getElementById('ai-user-prompt');
@@ -1366,7 +1638,7 @@ export class DoclyApp {
             this.commands.execute('view.zoom-out');
             break;
           case 'zoom-reset':
-            this.commands.execute('view.zoom-fit');
+            this.commands.execute('view.zoom-100');
             break;
           case 'toggle-thumbs':
             this.thumbnails.toggle();
@@ -1392,7 +1664,14 @@ export class DoclyApp {
 
     // Listen to document switched events
     this.eventBus.on('doc:switched', (doc) => {
+      this.ai.activateDocument(doc.id);
       this.onDocumentSwitched(doc);
+      if (doc.type === 'pdf') this.pdfViewer.showDocument(doc.id);
+    });
+    this.eventBus.on('doc:closed', (documentId) => {
+      this.pdfViewer.closeDocument(documentId);
+      this.ai.documentIndexes.delete(documentId);
+      this.ai.activateDocument(this.getActiveDocument()?.id ?? null);
     });
 
     // Jump to page requests
@@ -1412,33 +1691,13 @@ export class DoclyApp {
     });
 
     this.eventBus.on('file:open-recent', async (fileInfo) => {
-      if (
-        fileInfo.path &&
-        window.electronAPI &&
-        typeof window.electronAPI.readFileBytes === 'function'
-      ) {
-        try {
-          const res = await window.electronAPI.readFileBytes(fileInfo.path);
-          if (res && res.bytes) {
-            await this.openFileFromBytes(fileInfo.name, new Uint8Array(res.bytes), null, fileInfo.path);
-            return;
-          }
-        } catch (err) {
-          console.warn('Could not read recent file:', err);
-        }
+      try {
+        const result = fileInfo.path && await window.electronAPI?.readFileBytes(fileInfo.path);
+        if (!result?.bytes) throw new Error(result?.error || 'The original file is unavailable.');
+        await this.openFileFromBytes(fileInfo.name, new Uint8Array(result.bytes), null, fileInfo.path);
+      } catch (error) {
+        this.toasts.show(`Could not reopen ${fileInfo.name}: ${error.message}`, 'error');
       }
-
-      // If Computer Networks sample PDF and file not found on disk, generate sample in memory
-      if (fileInfo.name && fileInfo.name.includes('Computer_Networks') && typeof window.generateSamplePdf === 'function') {
-        try {
-          const bytes = await window.generateSamplePdf();
-          await this.openFileFromBytes(fileInfo.name, bytes, null, fileInfo.path);
-          return;
-        } catch {}
-      }
-
-      this.tabManager.createDocument(fileInfo.type, fileInfo.name);
-      this.showEditor();
     });
   }
 
@@ -1534,10 +1793,15 @@ export class DoclyApp {
     }
   }
 
-  async openFileFromBytes(name, bytes, password = null, filePath = null) {
+  async openFileFromBytes(name, bytes, password = null, filePath = null, edits = {}) {
     const ext = name.split('.').pop().toLowerCase();
+    if (!['pdf', 'txt', 'html', 'htm'].includes(ext)) {
+      this.toasts.show(`Cannot import ${name}. Supported files are PDF, plain text, and HTML source.`, 'warning');
+      return null;
+    }
     const doc = this.tabManager.createDocument(ext, name);
     doc.filePath = filePath || null;
+    doc.edits = edits || {};
     // Keep an untouched copy for pdf-lib export (PDF.js worker detaches transferred ArrayBuffers)
     doc.pdfBytes = bytes.slice(0);
     doc.pdfData = bytes.slice(0);
@@ -1546,32 +1810,32 @@ export class DoclyApp {
 
     if (ext === 'pdf') {
       try {
-        await this.pdfViewer.loadDocument(bytes.slice(0), password);
+        const loadedPdf = await this.pdfViewer.loadDocument(bytes.slice(0), password);
+        if (!loadedPdf) return null;
         this.toasts.show(`Loaded ${name}`, 'success');
 
         // Non-blocking background index for RAG chat & citations
         setTimeout(async () => {
-          if (this.pdfViewer.pdfDoc) {
+          if (this.openDocuments.includes(doc)) {
             const pages = [];
-            for (let i = 1; i <= Math.min(this.pdfViewer.pdfDoc.numPages, 40); i++) {
+            for (let i = 1; i <= Math.min(loadedPdf.numPages, 40); i++) {
               try {
-                const p = await this.pdfViewer.pdfDoc.getPage(i);
+                const p = await loadedPdf.getPage(i);
                 const tc = await p.getTextContent();
                 const text = tc.items.map((it) => it.str).join(' ');
                 pages.push({ pageNum: i, text });
               } catch {}
             }
-            await this.ai.indexActiveDocument(pages, doc.fingerprint || name);
+            if (this.openDocuments.includes(doc)) {
+              await this.ai.indexActiveDocument(pages, loadedPdf.fingerprints[0] || name, doc.id);
+            }
           }
         }, 300);
       } catch (err) {
         console.error('PDF render failed:', err);
         this.toasts.show(`Failed to load PDF: ${err.message}`, 'error');
+        return null;
       }
-    } else if (ext === 'xlsx' || ext === 'csv') {
-      this.toasts.show(`Loaded spreadsheet ${name}`, 'success');
-    } else if (ext === 'pptx') {
-      this.toasts.show(`Loaded presentation ${name}`, 'success');
     } else {
       const text = new TextDecoder().decode(bytes);
       const docxBody = document.getElementById('active-document-body') || document.getElementById('docx-page-body');
@@ -1580,35 +1844,20 @@ export class DoclyApp {
       }
       this.toasts.show(`Loaded document ${name}`, 'success');
     }
+    if (filePath) this.hub.recordRecent(doc);
+    return doc;
   }
 
   async openFileFromDisk(file) {
     if (!file) return;
     try {
-      let uint8 = null;
-      const filePath = file.path || null;
-
-      // In Electron, attempt reading directly from filesystem if file.path is available
-      if (filePath && window.electronAPI && typeof window.electronAPI.readFileBytes === 'function') {
-        try {
-          const res = await window.electronAPI.readFileBytes(filePath);
-          if (res && res.bytes) {
-            uint8 = new Uint8Array(res.bytes);
-          }
-        } catch {}
+      const native = await window.electronAPI?.openDroppedFile?.(file);
+      if (native) {
+        await this.openFileFromBytes(native.fileName, new Uint8Array(native.bytes), null, native.filePath);
+        return;
       }
-
-      // Standard HTML5 File API arrayBuffer fallback
-      if (!uint8 && typeof file.arrayBuffer === 'function') {
-        const buf = await file.arrayBuffer();
-        uint8 = new Uint8Array(buf);
-      }
-
-      if (!uint8) {
-        throw new Error('Unable to read dropped or selected file content');
-      }
-
-      await this.openFileFromBytes(file.name, uint8, null, filePath);
+      if (typeof file.arrayBuffer !== 'function') throw new Error('Unable to read selected file content');
+      await this.openFileFromBytes(file.name, new Uint8Array(await file.arrayBuffer()));
     } catch (err) {
       console.error('Error reading disk file:', err);
       this.toasts.show(`Failed to open file: ${err.message}`, 'error');

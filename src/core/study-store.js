@@ -16,18 +16,16 @@ export async function computeDocumentFingerprint(pdfBytes) {
 
   try {
     const bytes = pdfBytes instanceof Uint8Array ? pdfBytes : new Uint8Array(pdfBytes);
-    // Take header, middle, footer, and length for deterministic content fingerprint
-    const len = bytes.length;
-    const sampleSize = Math.min(len, 65536);
-    const sample = new Uint8Array(sampleSize + 8);
-    sample.set(bytes.subarray(0, sampleSize), 0);
-
-    // Encode length at the end of sample
-    const view = new DataView(sample.buffer, sampleSize, 8);
-    view.setUint32(0, len >>> 0, true);
+    // Preserve existing keys where the old algorithm already covered every byte.
+    let input = bytes;
+    if (bytes.length <= 65536) {
+      input = new Uint8Array(bytes.length + 8);
+      input.set(bytes);
+      new DataView(input.buffer, bytes.length, 8).setUint32(0, bytes.length, true);
+    }
 
     if (typeof crypto !== 'undefined' && crypto.subtle && typeof crypto.subtle.digest === 'function') {
-      const hashBuf = await crypto.subtle.digest('SHA-256', sample);
+      const hashBuf = await crypto.subtle.digest('SHA-256', input);
       const hashArray = Array.from(new Uint8Array(hashBuf));
       return 'fp_' + hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
     }
@@ -38,8 +36,7 @@ export async function computeDocumentFingerprint(pdfBytes) {
   // Fast deterministic fallback hash (Murmur/FNV style)
   let h1 = 0xdeadbeef, h2 = 0x41c64e6d;
   const bytes = pdfBytes instanceof Uint8Array ? pdfBytes : new Uint8Array(pdfBytes);
-  const sampleLen = Math.min(bytes.length, 32768);
-  for (let i = 0; i < sampleLen; i++) {
+  for (let i = 0; i < bytes.length; i++) {
     h1 = Math.imul(h1 ^ bytes[i], 2654435761);
     h2 = Math.imul(h2 ^ bytes[i], 1597334677);
   }

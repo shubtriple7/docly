@@ -15,11 +15,8 @@
 const { app, BrowserWindow } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const os = require('os');
-const PDFLib = require('pdf-lib');
-const { PDFDocument, StandardFonts, rgb } = PDFLib;
 
-const ARTIFACTS_DIR = 'C:/Users/gamin/.gemini/antigravity/brain/a0b2104f-3f55-4459-8b55-9725d8437c15';
+const ARTIFACTS_DIR = process.env.DOCLY_TEST_ARTIFACTS || require('node:os').tmpdir();
 
 app.whenReady().then(async () => {
   const win = new BrowserWindow({
@@ -43,7 +40,7 @@ app.whenReady().then(async () => {
     console.log(`${mark}: ${name} ${details ? `(${details})` : ''}`);
   }
 
-  await win.loadURL('http://localhost:3000');
+  await win.loadURL(process.env.DOCLY_TEST_ORIGIN || 'http://127.0.0.1:3000');
   
   // Wait until window.docly is initialized
   for (let i = 0; i < 50; i++) {
@@ -104,7 +101,7 @@ app.whenReady().then(async () => {
         const annotations = await p1.getAnnotations();
 
         const hlAnnot = annotations.find((a) => a.subtype === 'Highlight');
-        const hasQuadPoints = hlAnnot && Array.isArray(hlAnnot.quadPoints) && hlAnnot.quadPoints.length > 0;
+        const hasQuadPoints = hlAnnot && (Array.isArray(hlAnnot.quadPoints) || ArrayBuffer.isView(hlAnnot.quadPoints)) && hlAnnot.quadPoints.length > 0;
         const annotHasNote = hlAnnot && hlAnnot.contentsObj && hlAnnot.contentsObj.str === 'Key transport layer primitive';
 
         // Check coordinate precision (must match within 1 pt)

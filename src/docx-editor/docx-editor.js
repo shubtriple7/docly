@@ -7,6 +7,8 @@
  * - Review tools: Word Count statistics dialog, spellcheck toggle
  */
 
+import { showInputModal } from '../ui/input-modal.js';
+
 export class DocxEditor {
   constructor(store, eventBus, toasts) {
     this.store = store;
@@ -247,11 +249,17 @@ export class DocxEditor {
     if (this.toasts) this.toasts.show(`Inserted ${type} shape`, 'success');
   }
 
-  insertLink() {
+  async insertLink() {
     this.focus();
-    const url = prompt('Enter URL (e.g. https://example.com):', 'https://');
-    if (url && url !== 'https://') {
-      this.exec('createLink', url);
+    const url = await showInputModal({
+      title: 'Insert Hyperlink',
+      label: 'Enter URL:',
+      placeholder: 'https://example.com',
+      defaultValue: 'https://',
+      confirmText: 'Insert Link'
+    });
+    if (url && url.trim() && url.trim() !== 'https://') {
+      this.exec('createLink', url.trim());
       if (this.toasts) this.toasts.show('Hyperlink inserted', 'success');
     }
   }
@@ -314,9 +322,9 @@ export class DocxEditor {
   }
 
   // ── Word Count Modal ────────────────────────────────────────────────────
-  showWordCountDialog() {
+  showWordCountDialog(customText = null, pageCount = null) {
     const el = this.getEditorElement();
-    const text = el ? el.innerText || el.textContent || '' : '';
+    const text = customText !== null ? String(customText) : (el ? el.innerText || el.textContent || '' : '');
 
     const words = (text.match(/\b\S+\b/g) || []).length;
     const charsWithSpaces = text.length;
@@ -358,6 +366,10 @@ export class DocxEditor {
             <span>Paragraphs:</span>
             <strong id="wc-paragraphs">${paragraphs}</strong>
           </div>
+          ${pageCount ? `<div style="display: flex; justify-content: space-between; border-bottom: 1px dashed #e5e7eb; padding-bottom: 4px;">
+            <span>Pages:</span>
+            <strong id="wc-pages">${pageCount}</strong>
+          </div>` : ''}
           <div style="display: flex; justify-content: space-between; border-bottom: 1px dashed #e5e7eb; padding-bottom: 4px;">
             <span>Estimated Reading Time:</span>
             <strong id="wc-reading-time">~${readingTimeMin} min</strong>

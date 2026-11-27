@@ -12,10 +12,10 @@
  * 7. Background embedding indexing & caching per document fingerprint.
  */
 
-import { OllamaClient, globalOllamaClient } from './ollama-client.js';
+import { globalOllamaClient } from './ollama-client.js';
 import { DocumentIndexer } from './document-indexer.js';
 import { FloatingSelectionMenu } from './floating-menu.js';
-import { globalStudyStore } from '../core/study-store.js';
+import { showInputModal } from '../ui/input-modal.js';
 
 export class AiRouter {
   constructor(eventBus) {
@@ -23,6 +23,8 @@ export class AiRouter {
     this.provider = 'ollama'; // Sole AI backend
     this.ollama = globalOllamaClient;
     this.indexer = new DocumentIndexer(this.ollama);
+    this.documentIndexes = new Map();
+    this.activeDocumentId = null;
     this.floatingMenu = null;
 
     // Configurable Settings
@@ -111,6 +113,7 @@ export class AiRouter {
             const up = await this.ollama.isOnline();
             if (up) return { success: true };
           }
+          return { success: false, error: 'Ollama started but did not become ready.' };
         }
         return res;
       } catch (err) {
@@ -121,11 +124,12 @@ export class AiRouter {
   }
 
   async pullModel(modelName, onProgress = null) {
+    const controller = new AbortController();
+    this.currentAbortController = controller;
     try {
-      this.currentAbortController = new AbortController();
-      const res = await this.ollama.pull({
+      await this.ollama.pull({
         model: modelName,
-        signal: this.currentAbortController.signal,
+        signal: controller.signal,
         onProgress
       });
       if (!this.availableModels.includes(modelName)) {
@@ -135,15 +139,9 @@ export class AiRouter {
       this.saveSettings();
       return { success: true, model: modelName };
     } catch (err) {
-      console.warn('Ollama model pull error, applying offline mock:', err.message);
-      if (!this.availableModels.includes(modelName)) {
-        this.availableModels.push(modelName);
-      }
-      this.activeModel = modelName;
-      if (onProgress) onProgress({ status: 'success', completed: 100, total: 100 });
-      return { success: true, model: modelName, offlineMode: true };
+      return { success: false, error: controller.signal.aborted ? 'Model download canceled.' : err.message };
     } finally {
-      this.currentAbortController = null;
+      if (this.currentAbortController === controller) this.currentAbortController = null;
     }
   }
 
@@ -160,9 +158,18 @@ export class AiRouter {
   // CHAT WITH DOCUMENT (HYBRID RAG RETRIEVAL)
   // ──────────────────────────────────────────────────────────────────
 
-  async indexActiveDocument(pages = [], fingerprint = 'doc_active') {
-    this.docFingerprint = fingerprint;
-    return await this.indexer.indexDocument(pages, fingerprint);
+  activateDocument(documentId) {
+    if (documentId === this.activeDocumentId) return;
+    this.stop();
+    this.activeDocumentId = documentId;
+    this.indexer = this.documentIndexes.get(documentId) || new DocumentIndexer(this.ollama);
+    if (documentId != null) this.documentIndexes.set(documentId, this.indexer);
+  }
+
+  async indexActiveDocument(pages = [], fingerprint = 'doc_active', documentId = this.activeDocumentId) {
+    const indexer = documentId === this.activeDocumentId ? this.indexer : this.documentIndexes.get(documentId);
+    if (!indexer) return [];
+    return indexer.indexDocument(pages, fingerprint);
   }
 
   async ask(prompt, documentContext = '', onChunk = null) {
@@ -170,8 +177,10 @@ export class AiRouter {
     let contextPassages = documentContext;
     let relevantChunks = [];
 
-    if (this.indexer.chunks.length > 0) {
-      relevantChunks = await this.indexer.search(prompt, 3);
+    const indexer = this.indexer;
+    if (indexer.chunks.length > 0) {
+      relevantChunks = await indexer.search(prompt, 3);
+      if (indexer !== this.indexer) return 'The active document changed.';
       if (relevantChunks.length > 0) {
         contextPassages = relevantChunks
           .map((c) => `[p. ${c.pageNum}]: ${c.text}`)
@@ -392,7 +401,8 @@ Do NOT fabricate citations. Use concise, clear explanations.`;
 
   formatWithCitations(text) {
     if (!text) return '';
-    return text.replace(/\[(?:Page|p\.?)\s*(\d+)\]/gi, (match, pageNum) => {
+    const escaped = text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+    return escaped.replace(/\[(?:Page|p\.?)\s*(\d+)\]/gi, (_match, pageNum) => {
       return `<a class="ai-citation-link" data-page="${pageNum}" title="Jump to Page ${pageNum}">[p. ${pageNum}]</a>`;
     });
   }
@@ -460,11 +470,40 @@ Do NOT fabricate citations. Use concise, clear explanations.`;
 
     // Model Selector
     const modelSelect = document.getElementById('ollama-model-select');
+    const renderModels = (status = null) => {
+      if (!modelSelect) return;
+      if (status && status.state === 'no_models') {
+        const emptyOpt = document.createElement('option');
+        emptyOpt.value = '';
+        emptyOpt.textContent = 'No models installed';
+        emptyOpt.disabled = true;
+        emptyOpt.selected = true;
+        modelSelect.replaceChildren(emptyOpt);
+        return;
+      }
+      if (status && status.state === 'not_running') {
+        const offlineOpt = document.createElement('option');
+        offlineOpt.value = '';
+        offlineOpt.textContent = 'Offline heuristic mode';
+        offlineOpt.disabled = true;
+        offlineOpt.selected = true;
+        modelSelect.replaceChildren(offlineOpt);
+        return;
+      }
+      const options = this.availableModels.map((model) => {
+        const option = document.createElement('option');
+        option.value = model;
+        option.textContent = model;
+        option.selected = model === this.activeModel;
+        return option;
+      });
+      modelSelect.replaceChildren(...options);
+    };
+    this._renderModels = renderModels;
     if (modelSelect) {
-      modelSelect.innerHTML = this.availableModels
-        .map((m) => `<option value="${m}" ${m === this.activeModel ? 'selected' : ''}>${m}</option>`)
-        .join('');
+      renderModels();
       modelSelect.addEventListener('change', (e) => {
+        if (!e.target.value) return;
         this.activeModel = e.target.value;
         this.saveSettings();
       });
@@ -480,19 +519,30 @@ Do NOT fabricate citations. Use concise, clear explanations.`;
     const pullBtn = document.getElementById('btn-ollama-pull');
     if (pullBtn) {
       pullBtn.onclick = async () => {
-        const modelName = prompt('Enter Ollama model name to pull (e.g. llama3.2, mistral, deepseek-r1:8b):', 'llama3.2');
+        const modelName = await showInputModal({
+          title: 'Pull Local Ollama Model',
+          label: 'Model name (e.g. llama3.2, mistral, deepseek-r1:8b):',
+          placeholder: 'llama3.2',
+          defaultValue: 'llama3.2',
+          confirmText: 'Download'
+        });
         if (modelName && modelName.trim()) {
+          const chip = document.getElementById('ollama-status-chip');
           const statusText = document.getElementById('ollama-status-text');
           if (statusText) statusText.textContent = `Pulling ${modelName}...`;
-          await this.pullModel(modelName.trim(), (p) => {
+          const result = await this.pullModel(modelName.trim(), (p) => {
             if (statusText) statusText.textContent = `Pulling ${modelName}: ${p.status || 'in progress'}`;
           });
-          if (statusText) statusText.textContent = `Ollama: Ready (${modelName})`;
+          if (!result.success) {
+            if (chip) chip.className = 'ollama-status-chip offline';
+            if (statusText) statusText.textContent = result.error;
+            return;
+          }
+          if (chip) chip.className = 'ollama-status-chip online';
+          if (statusText) statusText.textContent = `Ollama: Ready (${modelName.trim()})`;
           if (modelSelect) {
-            modelSelect.innerHTML = this.availableModels
-              .map((m) => `<option value="${m}" ${m === this.activeModel ? 'selected' : ''}>${m}</option>`)
-              .join('');
-            modelSelect.value = modelName;
+            renderModels();
+            modelSelect.value = modelName.trim();
           }
         }
       };
@@ -608,18 +658,19 @@ Do NOT fabricate citations. Use concise, clear explanations.`;
     if (!chip || !text) return;
 
     const status = await this.checkOllamaStatus();
+    chip.style.background = '';
     if (status.state === 'connected') {
       chip.className = 'ollama-status-chip online';
-      chip.style.background = '#22c55e';
       text.textContent = `Ollama: Connected (${this.activeModel})`;
     } else if (status.state === 'no_models') {
       chip.className = 'ollama-status-chip warning';
-      chip.style.background = '#f59e0b';
       text.textContent = 'Ollama: Connected (No Models Installed)';
     } else {
       chip.className = 'ollama-status-chip offline';
-      chip.style.background = '#ef4444';
       text.textContent = 'Ollama: Not Running (Local Heuristic Mode)';
+    }
+    if (typeof this._renderModels === 'function') {
+      this._renderModels(status);
     }
   }
 }

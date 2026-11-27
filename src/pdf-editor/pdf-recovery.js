@@ -16,8 +16,8 @@ export function repairCorruptedPdf(pdfBytes) {
   let match;
   const objects = new Map();
   const pageObjs = [];
-  let catalogObjNum = null;
-  let pagesObjNum = null;
+  let _catalogObjNum = null;
+  let _pagesObjNum = null;
 
   while ((match = objRegex.exec(str)) !== null) {
     const num = parseInt(match[1], 10);
@@ -26,10 +26,10 @@ export function repairCorruptedPdf(pdfBytes) {
     objects.set(num, { gen, body });
 
     if (body.includes('/Type /Catalog') || body.includes('/Type/Catalog')) {
-      catalogObjNum = num;
+      _catalogObjNum = num;
     }
     if (body.includes('/Type /Pages') || body.includes('/Type/Pages')) {
-      pagesObjNum = num;
+      _pagesObjNum = num;
     }
     if (
       body.includes('/Type /Page\b') ||

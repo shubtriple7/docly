@@ -37,6 +37,17 @@ $stage = Join-Path $output "stage$suffix-$version"
 New-Item -Path $stage -ItemType Directory | Out-Null
 $logos = (New-Item -Path (Join-Path $stage 'StoreAssets') -ItemType Directory).FullName
 
+$framework = Join-Path $env:SystemRoot 'Microsoft.NET/Framework64/v4.0.30319'
+$compiler = Join-Path $framework 'csc.exe'
+$speechAssembly = Join-Path $env:SystemRoot 'Microsoft.NET/assembly/GAC_MSIL/System.Speech'
+$speechReference = Get-ChildItem -LiteralPath $speechAssembly -Filter System.Speech.dll -Recurse -File | Select-Object -First 1
+if (!(Test-Path -LiteralPath $compiler) -or !$speechReference) { throw 'Windows .NET Framework speech build tools are required.' }
+$speechHelper = Join-Path $stage 'DoclySpeech.exe'
+& $compiler /nologo /target:exe /platform:x64 /optimize+ "/reference:$($speechReference.FullName)" "/out:$speechHelper" (Join-Path $PSScriptRoot 'DoclySpeech.cs')
+if ($LASTEXITCODE -ne 0) { throw 'Could not build the bundled Windows speech helper.' }
+$storeMarker = Join-Path $stage 'docly-store-runtime.json'
+Set-Content -LiteralPath $storeMarker -Value '{"channel":"microsoft-store"}' -Encoding utf8
+
 Add-Type -AssemblyName System.Drawing
 $source = [Drawing.Image]::FromFile((Join-Path $repo 'assets/docly_icon.png'))
 try {
@@ -97,10 +108,14 @@ $manifest.Save($manifestPath)
 
 $mapping = Join-Path $stage 'mapping.txt'
 $files = @('[Files]', ('"{0}" "AppxManifest.xml"' -f $manifestPath))
+$files += ('"{0}" "resources\DoclySpeech.exe"' -f $speechHelper)
+$files += ('"{0}" "resources\docly-store-runtime.json"' -f $storeMarker)
 $files += Get-ChildItem -LiteralPath $logos -File | ForEach-Object {
     '"{0}" "StoreAssets\{1}"' -f $_.FullName, $_.Name
 }
-$files += Get-ChildItem -LiteralPath $runtime -Recurse -File | ForEach-Object {
+$files += Get-ChildItem -LiteralPath $runtime -Recurse -File | Where-Object {
+    $_.FullName -ne (Join-Path $runtime 'resources/default_app.asar')
+} | ForEach-Object {
     '"{0}" "{1}"' -f $_.FullName, $_.FullName.Substring($runtime.TrimEnd('\').Length + 1)
 }
 Set-Content -LiteralPath $mapping -Value $files -Encoding Unicode

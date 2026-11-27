@@ -16,6 +16,7 @@ const { pathToFileURL, fileURLToPath } = require('node:url');
 const documentUrl = pathToFileURL(path.join(__dirname, 'index.html')).href;
 const runtimeRoot = fs.realpathSync(__dirname);
 const runtimeFiles = new Set(['index.html', 'styles.css', 'sample-pdf.js', 'exporter.js']);
+const storeBuild = app.isPackaged && fs.existsSync(path.join(process.resourcesPath, 'docly-store-runtime.json'));
 
 function isRuntimeFile(url) {
   if (url.hostname) return false;
@@ -448,7 +449,9 @@ ipcMain.handle('speech:synthesize-reading', (event, { text, speed } = {}) => {
   if (typeof text !== 'string' || !text.trim() || text.length > 750 ||
       !Number.isFinite(speed) || speed < 0.6 || speed > 1.8) throw new Error('Invalid read aloud request.');
   if (activeReadAloudJobs >= 3) throw new Error('The local reader is busy. Try again in a moment.');
-  const shell = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const executable = storeBuild
+    ? path.join(process.resourcesPath, 'DoclySpeech.exe')
+    : path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const script = [
     "$ErrorActionPreference='Stop'",
     'Add-Type -AssemblyName System.Speech',
@@ -461,9 +464,11 @@ ipcMain.handle('speech:synthesize-reading', (event, { text, speed } = {}) => {
     'finally { $voice.Dispose(); $wave.Dispose(); $inputStream.Dispose() }'
   ].join('; ').replace('}; finally', '} finally').replace('; finally', ' finally');
   const { execFile } = require('node:child_process');
+  const rate = Math.round(6 * Math.log2(speed));
+  const args = storeBuild ? [String(rate)] : ['-NoProfile', '-NonInteractive', '-Command', script];
   activeReadAloudJobs++;
   return new Promise((resolve, reject) => {
-    const child = execFile(shell, ['-NoProfile', '-NonInteractive', '-Command', script], {
+    const child = execFile(executable, args, {
       windowsHide: true, encoding: 'buffer', timeout: 60000, maxBuffer: 8 * 1024 * 1024
     }, (error, output) => {
       activeReadAloudJobs--;
@@ -472,7 +477,7 @@ ipcMain.handle('speech:synthesize-reading', (event, { text, speed } = {}) => {
       } else resolve(new Uint8Array(output));
     });
     child.stdin.on('error', () => {});
-    child.stdin.end(JSON.stringify({ text, rate: Math.round(6 * Math.log2(speed)) }), 'utf8');
+    child.stdin.end(storeBuild ? text : JSON.stringify({ text, rate }), 'utf8');
   });
 });
 
@@ -752,6 +757,7 @@ let ollamaChild = null;
 
 ipcMain.handle('ollama:start-service', (event) => {
   requireDocumentFrame(event);
+  if (storeBuild) return { success: false, error: 'Start Ollama separately, then reopen the Docly AI panel.' };
   if (ollamaStartup) return ollamaStartup;
   if (ollamaChild && ollamaChild.exitCode === null) return { success: true };
 

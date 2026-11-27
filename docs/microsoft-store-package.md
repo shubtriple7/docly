@@ -2,6 +2,8 @@
 
 The Windows SDK MakeAppx tool packages the x64 Electron release as an MSIX. The package declares the PDF file association and the full-trust capability required by the packaged desktop app.
 
+The packaging script compiles and bundles Docly’s Windows speech helper with the installed .NET Framework compiler. The Store runtime uses this helper for Read Aloud. To use local AI in the Store build, start Ollama independently. Docly connects to the running service over loopback.
+
 ## Build a candidate
 
 Build the x64 Electron directory with `npm run dist:dir`. Run the packaging script from the repository root with a fresh output directory. For local schema and payload checks, use the local testing identity.
@@ -32,3 +34,5 @@ $kit = "${env:ProgramFiles(x86)}\Windows Kits\10\App Certification Kit\appcert.e
 ```
 
 Partner Center runs official certification when the package is submitted. The Store listing also needs a privacy policy URL and a completed age-rating questionnaire. [Microsoft Store package readiness checklist](https://learn.microsoft.com/en-us/windows/apps/publish/store-readiness-checklist)
+
+Review required and optional test results individually. The Desktop Bridge blocked-executables check is informational and commonly reports process APIs and strings in Electron’s runtime. A reported reference should be checked against the actual packaged runtime behavior. [Desktop Bridge certification checks](https://learn.microsoft.com/en-us/windows/uwp/debug-test-perf/windows-desktop-bridge-app-tests)

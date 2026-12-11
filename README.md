@@ -19,7 +19,9 @@ npm start
 
 1. Download the [sample PDF](docs/demo/docly-sample.pdf) and open it in Docly.
 2. On the **PDF Tools** tab, select **Edit PDF Text**, click a line, type a change, and press **Enter**.
-3. Open **File → Save As / Export** to save a copy. Reopen the exported PDF to inspect the result.
+3. Select **Download PDF** on the **PDF Tools** tab, then reopen the exported copy to check your change.
+
+![Short demo showing how to edit a PDF title, download a copy, and reopen the result](docs/demo/edit-and-export.gif)
 
 The sample is generated from the same synthetic PDF fixture used by the editing tests.
 
@@ -29,6 +31,12 @@ The sample is generated from the same synthetic PDF fixture used by the editing 
 - Run English OCR on scanned PDFs and use PDF highlights, notes, and flashcards to review study material.
 - Use optional local Ollama models for document chat and quiz generation. The editor runs without Ollama.
 - Create basic DOCX and single-sheet XLSX drafts. External Office files open in limited previews. See the [format support matrix](docs/support-matrix.md) and [known issues](KNOWN_ISSUES.md).
+
+## More screenshots
+
+| Home screen | Study tools |
+| --- | --- |
+| ![Docly home screen with recent files and shortcuts to open or create documents](docs/demo/home-screen.png) | ![Docly Revision and Study Notes panel showing tagged PDF highlights and notes](docs/demo/study-tools.png) |
 
 ## How it works
 

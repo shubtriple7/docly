@@ -44,6 +44,7 @@ export class DocxEditor {
       );
       if (activeDoc) {
         activeDoc.content = el.innerHTML;
+        activeDoc.isModified = true;
         this.eventBus.emit('doc:modified', activeDoc);
       }
     }

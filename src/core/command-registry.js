@@ -61,8 +61,21 @@ export class CommandRegistry {
     return this.commands.get(id) || null;
   }
 
+  isUnavailableInPreview(cmd, context) {
+    return Boolean(context.activeDoc?.officeBytes) &&
+      (!['File', 'Help'].includes(cmd.category) || cmd.id.startsWith('file.export-'));
+  }
+
+  getDisabledReason(cmd, context) {
+    if (this.isUnavailableInPreview(cmd, context)) {
+      return 'This file is open in a read-only preview. Use Save for an unchanged copy.';
+    }
+    return typeof cmd.disabledReason === 'function' ? cmd.disabledReason(context) : cmd.disabledReason;
+  }
+
   isCommandEnabled(cmd, context = {}) {
     if (!cmd) return false;
+    if (this.isUnavailableInPreview(cmd, context)) return false;
     if (
       context.activeDoc &&
       Array.isArray(cmd.supportedTypes) &&
@@ -89,9 +102,7 @@ export class CommandRegistry {
         : context;
 
     if (!this.isCommandEnabled(cmd, resolvedContext)) {
-      const reason = typeof cmd.disabledReason === 'function'
-        ? cmd.disabledReason(resolvedContext)
-        : cmd.disabledReason;
+      const reason = this.getDisabledReason(cmd, resolvedContext);
       if (resolvedContext.toasts) {
         resolvedContext.toasts.show(reason || 'Action not available.', 'warning');
       }
@@ -139,15 +150,15 @@ export class CommandRegistry {
       const isEnabled = this.isCommandEnabled(cmd, context);
       if (isEnabled) {
         el.removeAttribute('disabled');
+        el.removeAttribute('aria-disabled');
         el.classList.remove('disabled');
         const shortcutHint = cmd.shortcut ? ` (${cmd.shortcut.toUpperCase()})` : '';
         el.title = `${cmd.name}${shortcutHint}`;
       } else {
         el.setAttribute('disabled', 'true');
+        el.setAttribute('aria-disabled', 'true');
         el.classList.add('disabled');
-        const reason = typeof cmd.disabledReason === 'function'
-          ? cmd.disabledReason(context)
-          : cmd.disabledReason;
+        const reason = this.getDisabledReason(cmd, context);
         el.title = reason || 'Not available for this document type';
       }
     });

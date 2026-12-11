@@ -9,15 +9,16 @@
  * 5. Interactive Flashcard Reviewer with SM-2 spaced repetition grading (0-5 scale).
  */
 
+import { OllamaClient } from '../ai/ollama-client.js';
 import { globalStudyStore } from '../core/study-store.js';
 
 export class QuizEngine {
-  constructor(store, eventBus, toasts = null) {
+  constructor(store, eventBus, toasts = null, ollama = new OllamaClient()) {
     this.store = store;
     this.eventBus = eventBus;
     this.toasts = toasts;
 
-    this.ollamaHost = 'http://127.0.0.1:11434';
+    this.ollama = ollama;
     this.defaultModel = 'llama3.2';
     this.currentAbortController = null;
     this.lastGenerationSource = 'ai'; // 'ai' | 'basic'
@@ -75,6 +76,8 @@ export class QuizEngine {
     onStreamChunk = null,
     signal = null
   }) {
+    const cleanContext = contextText.trim().substring(0, 4000);
+    if (!cleanContext) return [];
     const selectedModel = model || this.getSelectedModel();
     const abortCtrl = new AbortController();
     this.currentAbortController = abortCtrl;
@@ -108,7 +111,6 @@ export class QuizEngine {
     };
 
     const targetInstructions = typePrompts[questionType] || typePrompts.mcq;
-    const cleanContext = (contextText || 'Computer Networks and Systems Architecture').substring(0, 4000);
 
     const prompt = `You are an expert university professor creating study questions from this course material:
 ---
@@ -181,52 +183,8 @@ ${generatedText.substring(0, 1500)}`;
     return this.defaultModel;
   }
 
-  async callOllamaApi(model, prompt, onChunk, signal) {
-    const res = await fetch(`${this.ollamaHost}/api/generate`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model,
-        prompt,
-        stream: true,
-        options: { temperature: 0.3 }
-      }),
-      signal
-    });
-
-    if (!res.ok) {
-      throw new Error(`Ollama HTTP Error: ${res.status} ${res.statusText}`);
-    }
-
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder('utf-8');
-    let fullText = '';
-    let buffer = '';
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop();
-
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-        try {
-          const parsed = JSON.parse(trimmed);
-          if (parsed.response) {
-            fullText += parsed.response;
-            if (typeof onChunk === 'function') {
-              onChunk(parsed.response, fullText);
-            }
-          }
-        } catch {}
-      }
-    }
-
-    return fullText;
+  callOllamaApi(model, prompt, onChunk, signal) {
+    return this.ollama.generate({ model, prompt, onChunk, signal, stream: true, options: { temperature: 0.3 } });
   }
 
   /**
@@ -308,96 +266,44 @@ ${generatedText.substring(0, 1500)}`;
 
   generateHeuristicQuestions(context, questionType, count = 5) {
     const questions = [];
-    const sentences = context.split(/(?<=[.?!])\s+/).filter((s) => s.length > 25);
-
-    if (questionType === 'mcq') {
-      const sampleTopics = [
-        {
-          q: 'Which layer of the OSI model is responsible for end-to-end reliability and flow control?',
-          options: ['A) Transport Layer', 'B) Network Layer', 'C) Data Link Layer', 'D) Physical Layer'],
-          ans: 'A) Transport Layer',
-          exp: 'The Transport Layer (TCP) provides reliable end-to-end data delivery, error recovery, and flow control.'
-        },
-        {
-          q: 'What is the primary mechanism TCP uses to prevent network congestion collapse?',
-          options: ['A) Checksum validation', 'B) Slow Start & Congestion Avoidance', 'C) Hamming Code', 'D) CRC32'],
-          ans: 'B) Slow Start & Congestion Avoidance',
-          exp: 'TCP dynamically adjusts its congestion window (cwnd) via Slow Start, Congestion Avoidance, Fast Retransmit, and Fast Recovery.'
-        },
-        {
-          q: 'In IPv4 addressing, what is the purpose of the Subnet Mask?',
-          options: ['A) Encrypt packet payload', 'B) Distinguish Network ID from Host ID', 'C) Route to MAC address', 'D) Limit TTL'],
-          ans: 'B) Distinguish Network ID from Host ID',
-          exp: 'Subnet masks perform bitwise AND operations on IP addresses to isolate the network prefix from the host identifier.'
-        },
-        {
-          q: 'Which routing algorithm relies on the Bellman-Ford algorithm to share routing tables with direct neighbors?',
-          options: ['A) Distance Vector Routing', 'B) Link State Routing', 'C) OSPF', 'D) Dijkstra SPF'],
-          ans: 'A) Distance Vector Routing',
-          exp: 'Distance Vector protocols (like RIP) iteratively exchange distance vectors with adjacent neighbors using Bellman-Ford.'
-        },
-        {
-          q: 'How does Cyclic Redundancy Check (CRC) verify data integrity across noisy channels?',
-          options: ['A) Matrix multiplication', 'B) Polynomial binary division using XOR', 'C) AES encryption', 'D) RSA private key'],
-          ans: 'B) Polynomial binary division using XOR',
-          exp: 'CRC appends a checksum calculated by modulo-2 polynomial division (XOR) by an agreed generator polynomial.'
-        }
-      ];
-
-      for (let i = 0; i < Math.min(count, sampleTopics.length); i++) {
-        questions.push({
-          id: `q_heuristic_${i + 1}`,
-          type: 'mcq',
-          question: sampleTopics[i].q,
-          options: sampleTopics[i].options,
-          answer: sampleTopics[i].ans,
-          explanation: sampleTopics[i].exp
-        });
-      }
-    } else if (questionType === '5marks') {
-      const fiveMarkTopics = [
-        {
-          q: 'Explain the 3-Way Handshake connection establishment in TCP with a timing diagram and flag transitions. [5 Marks]',
-          answer: 'TCP establishes connections reliably using SYN, SYN-ACK, and ACK sequence numbers before transmission.',
-          scheme: [
-            { criterion: 'SYN packet transmission with initial SEQ number', marks: 1 },
-            { criterion: 'SYN-ACK reply with acknowledgment and server SEQ', marks: 2 },
-            { criterion: 'ACK confirmation and transition to ESTABLISHED state', marks: 2 }
-          ]
-        },
-        {
-          q: 'Differentiate between Distance Vector Routing and Link State Routing algorithms. [5 Marks]',
-          answer: 'Distance Vector uses Bellman-Ford and neighbor sharing; Link State uses Dijkstra and global topological flooding.',
-          scheme: [
-            { criterion: 'Algorithm fundamentals (Bellman-Ford vs Dijkstra)', marks: 2 },
-            { criterion: 'Routing update overhead and convergence speed', marks: 2 },
-            { criterion: 'Count-to-infinity problem and prevention', marks: 1 }
-          ]
-        }
-      ];
-
-      for (let i = 0; i < Math.min(count, fiveMarkTopics.length); i++) {
-        questions.push({
-          id: `q_5m_${i + 1}`,
-          type: '5marks',
-          question: fiveMarkTopics[i].q,
-          modelAnswer: fiveMarkTopics[i].answer,
-          markingScheme: fiveMarkTopics[i].scheme
-        });
-      }
-    } else {
-      for (let i = 0; i < Math.min(count, Math.max(3, sentences.length)); i++) {
-        const sentence = sentences[i] || 'Transmission Control Protocol provides stream-oriented connection.';
-        questions.push({
-          id: `q_short_${i + 1}`,
-          type: 'short',
-          question: `Explain the significance of the following principle: "${sentence.substring(0, 80)}..."`,
-          answer: sentence,
-          keyPoints: ['Core operational mechanism', 'Performance implication', 'Practical exam application']
-        });
+    const passages = context.trim().split(/(?:\n+|(?<=[.?!])\s+)/).filter(Boolean);
+    const keywords = new Map();
+    for (const passage of passages) {
+      for (const match of passage.matchAll(/\b[\p{L}][\p{L}\p{N}-]{2,}\b/gu)) {
+        const word = match[0];
+        const key = word.toLowerCase();
+        if (['the', 'and', 'for', 'that', 'with', 'this', 'from', 'are', 'was', 'has', 'have', 'not'].includes(key)) continue;
+        if (!keywords.has(key)) keywords.set(key, { word, passage, index: match.index });
       }
     }
-
+    const terms = [...keywords.values()];
+    if (questionType === 'mcq' && terms.length < 4) return questions;
+    for (const [index, term] of terms.slice(0, count).entries()) {
+      const { word, passage, index: position } = term;
+      const question = { id: 'q_basic_' + (index + 1), type: questionType };
+      if (questionType === 'mcq') {
+        const excerpt = passage.slice(Math.max(0, position - 100), position) + '____' + passage.slice(position + word.length, position + word.length + 100);
+        const choices = terms.filter((entry) => entry !== term).slice(0, 3).map((entry) => entry.word);
+        choices.splice(index % 4, 0, word);
+        question.question = 'Which word completes this excerpt? “' + excerpt.trim() + '”';
+        question.options = choices.map((choice, i) => String.fromCharCode(65 + i) + ') ' + choice);
+        question.answer = question.options[index % 4];
+        question.explanation = passage;
+      } else {
+        question.question = 'What does the source say about “' + word + '”?';
+        if (questionType === '5marks') {
+          question.modelAnswer = passage;
+          question.markingScheme = [
+            { criterion: 'Identify the relevant term', marks: 1 },
+            { criterion: 'Explain the source passage in your own words', marks: 4 }
+          ];
+        } else {
+          question.answer = passage;
+          question.keyPoints = [word];
+        }
+      }
+      questions.push(question);
+    }
     return questions;
   }
 
@@ -405,8 +311,9 @@ ${generatedText.substring(0, 1500)}`;
   // INTERACTIVE QUIZ MODE & SCORING
   // ──────────────────────────────────────────────────────────────────
 
-  startInteractiveQuiz(questions, docTitle = 'Exam Revision', isBasicMode = false) {
+  startInteractiveQuiz(questions, docTitle = 'Exam Revision', isBasicMode = false, contextText = '', isCurrent = () => true) {
     if (typeof questions === 'string') {
+      contextText = questions;
       questions = this.generateHeuristicQuestions(questions, 'mcq', 3);
       isBasicMode = true;
     }
@@ -448,15 +355,15 @@ ${generatedText.substring(0, 1500)}`;
           const isChecked = selected === opt || (typeof selected === 'string' && selected.startsWith(opt.charAt(0)));
           return `
             <label style="display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 1.5px solid ${isChecked ? '#0078d4' : '#e2e8f0'}; background: ${isChecked ? '#eff6ff' : '#ffffff'}; border-radius: 6px; cursor: pointer; transition: all 0.15s; font-size: 13px; color: #1e293b;">
-              <input type="radio" name="quiz-opt" value="${opt}" ${isChecked ? 'checked' : ''} style="accent-color: #0078d4;">
-              <span>${opt}</span>
+              <input type="radio" name="quiz-opt" value="${escapeQuizHtml(opt)}" ${isChecked ? 'checked' : ''} style="accent-color: #0078d4;">
+              <span>${escapeQuizHtml(opt)}</span>
             </label>
           `;
         }).join('');
 
         contentHtml = `
           <div style="font-size: 15px; font-weight: 600; color: #0f172a; margin-bottom: 16px; line-height: 1.4;">
-            ${q.question}
+            ${escapeQuizHtml(q.question)}
           </div>
           <div style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 20px;">
             ${optionsHtml}
@@ -465,9 +372,9 @@ ${generatedText.substring(0, 1500)}`;
       } else {
         contentHtml = `
           <div style="font-size: 15px; font-weight: 600; color: #0f172a; margin-bottom: 12px; line-height: 1.4;">
-            ${q.question}
+            ${escapeQuizHtml(q.question)}
           </div>
-          <textarea id="quiz-text-answer" placeholder="Type your answer here..." style="width: 100%; height: 110px; padding: 10px; box-sizing: border-box; border: 1.5px solid #cbd5e1; border-radius: 6px; font-size: 13px; resize: none; margin-bottom: 16px;">${selected || ''}</textarea>
+          <textarea id="quiz-text-answer" placeholder="Type your answer here..." style="width: 100%; height: 110px; padding: 10px; box-sizing: border-box; border: 1.5px solid #cbd5e1; border-radius: 6px; font-size: 13px; resize: none; margin-bottom: 16px;">${escapeQuizHtml(selected || '')}</textarea>
         `;
       }
 
@@ -477,7 +384,7 @@ ${generatedText.substring(0, 1500)}`;
           ${showBasicBanner ? `
             <div id="quiz-mode-banner" style="background: #fef3c7; border: 1px solid #fde047; color: #854d0e; padding: 8px 12px; border-radius: 6px; font-size: 12px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center;">
               <span><strong>Notice:</strong> Generated without AI (basic mode)</span>
-              <button id="btn-quiz-retry-ai" style="padding: 3px 8px; font-size: 11px; background: #ffffff; border: 1px solid #d97706; color: #d97706; border-radius: 4px; cursor: pointer; font-weight: 600;">Retry with AI</button>
+              <button id="btn-quiz-retry-ai" ${contextText ? '' : 'disabled'} style="padding: 3px 8px; font-size: 11px; background: #ffffff; border: 1px solid #d97706; color: #d97706; border-radius: 4px; cursor: pointer; font-weight: 600;">Retry with AI</button>
             </div>
           ` : ''}
 
@@ -485,7 +392,7 @@ ${generatedText.substring(0, 1500)}`;
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; border-bottom: 1px solid #e2e8f0; padding-bottom: 12px;">
             <div>
               <span style="font-size: 11px; font-weight: 700; color: #0078d4; text-transform: uppercase; letter-spacing: 0.5px;">Docly Revision Quiz</span>
-              <h3 style="margin: 2px 0 0; font-size: 15px; color: #1e293b;">${docTitle}</h3>
+              <h3 style="margin: 2px 0 0; font-size: 15px; color: #1e293b; overflow-wrap: anywhere;">${escapeQuizHtml(docTitle)}</h3>
             </div>
             <span style="font-size: 12px; font-weight: 600; color: #64748b; background: #f1f5f9; padding: 4px 10px; border-radius: 12px;">
               Question ${currentIndex + 1} of ${questions.length}
@@ -518,12 +425,12 @@ ${generatedText.substring(0, 1500)}`;
       });
 
       const retryBtn = modal.querySelector('#btn-quiz-retry-ai');
-      if (retryBtn) {
+      if (retryBtn && contextText) {
         retryBtn.addEventListener('click', async () => {
           modal.remove();
           if (this.toasts) this.toasts.show('Retrying generation with Ollama...', 'info', 1500);
-          const retriedQuestions = await this.generateQuestions({ contextText: docTitle, questionType: 'mcq', count: questions.length });
-          this.startInteractiveQuiz(retriedQuestions, docTitle);
+          const retriedQuestions = await this.generateQuestions({ contextText, questionType: 'mcq', count: questions.length });
+          if (isCurrent()) this.startInteractiveQuiz(retriedQuestions, docTitle, false, contextText, isCurrent);
         });
       }
 
@@ -606,7 +513,7 @@ ${generatedText.substring(0, 1500)}`;
     const itemsHtml = reviewItems.map(({ q, userAns, isCorrect }, idx) => `
       <div style="background: ${isCorrect ? '#f0fdf4' : '#fef2f2'}; border: 1px solid ${isCorrect ? '#bbf7d0' : '#fecaca'}; border-radius: 6px; padding: 12px; margin-bottom: 10px;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-          <span style="font-size: 13px; font-weight: 600; color: #1e293b;">Q${idx + 1}: ${q.question}</span>
+          <span style="font-size: 13px; font-weight: 600; color: #1e293b;">Q${idx + 1}: ${escapeQuizHtml(q.question)}</span>
           <span style="font-size: 11px; font-weight: 700; color: ${isCorrect ? '#16a34a' : '#dc2626'};">
             ${isCorrect ? '✓ CORRECT' : '✗ INCORRECT'}
           </span>
@@ -615,9 +522,9 @@ ${generatedText.substring(0, 1500)}`;
           <strong>Your Answer:</strong> <span style="color: ${isCorrect ? '#16a34a' : '#dc2626'};">${userAns}</span>
         </div>
         <div style="font-size: 12px; color: #15803d; margin-bottom: 6px;">
-          <strong>Correct Answer:</strong> ${q.answer || q.modelAnswer || 'Refer to marking scheme'}
+          <strong>Correct Answer:</strong> ${escapeQuizHtml(q.answer || q.modelAnswer || 'Refer to marking scheme')}
         </div>
-        ${q.explanation ? `<div style="font-size: 11px; color: #64748b; background: rgba(255,255,255,0.7); padding: 6px; border-radius: 4px;"><em>Explanation:</em> ${q.explanation}</div>` : ''}
+        ${q.explanation ? `<div style="font-size: 11px; color: #64748b; background: rgba(255,255,255,0.7); padding: 6px; border-radius: 4px;"><em>Explanation:</em> ${escapeQuizHtml(q.explanation)}</div>` : ''}
         ${q.markingScheme ? `
           <div style="font-size: 11px; margin-top: 6px;">
             <strong>Marking Scheme Breakdown:</strong>
@@ -638,7 +545,7 @@ ${generatedText.substring(0, 1500)}`;
               ${score} / ${questions.length} (${percentage}%)
             </span>
           </div>
-          <h3 style="margin: 4px 0; font-size: 16px; color: #1e293b;">Quiz Results: ${docTitle}</h3>
+          <h3 style="margin: 4px 0; font-size: 16px; color: #1e293b;">Quiz Results: ${escapeQuizHtml(docTitle)}</h3>
           <p style="margin: 0; font-size: 12px; color: #64748b;">Review your answers and detailed explanations below.</p>
         </div>
 
@@ -662,7 +569,7 @@ ${generatedText.substring(0, 1500)}`;
   // INTERACTIVE FLASHCARD REVIEWER (SM-2)
   // ──────────────────────────────────────────────────────────────────
 
-  startFlashcardReview(cards = null) {
+  startFlashcardReview(cards = null, openSource = null) {
     const list = cards || this.getDueCards();
     if (!list || list.length === 0) {
       if (this.toasts) this.toasts.show('No flashcards due for review right now!', 'info', 2000);
@@ -699,8 +606,8 @@ ${generatedText.substring(0, 1500)}`;
           <!-- Header -->
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; border-bottom: 1px solid #e2e8f0; padding-bottom: 10px;">
             <div style="display: flex; align-items: center; gap: 8px;">
-              <span style="font-size: 11px; font-weight: 700; color: #7e22ce; background: #faf5ff; border: 1px solid #e9d5ff; padding: 2px 8px; border-radius: 12px;">${card.tag || 'Study'}</span>
-              <span style="font-size: 11px; color: #64748b;">Page ${card.pageNum || 1}</span>
+              <span style="font-size: 11px; font-weight: 700; color: #7e22ce; background: #faf5ff; border: 1px solid #e9d5ff; padding: 2px 8px; border-radius: 12px;">${escapeQuizHtml(card.tag || 'Study')}</span>
+              <span style="font-size: 11px; color: #64748b;">Page ${escapeQuizHtml(card.pageNum || 1)}</span>
             </div>
             <span style="font-size: 12px; font-weight: 600; color: #64748b;">
               Card ${currentIndex + 1} of ${list.length} (EF: ${card.easinessFactor || 2.5}, Rep: ${card.repetitions || 0})
@@ -713,7 +620,7 @@ ${generatedText.substring(0, 1500)}`;
               ${isFlipped ? 'Answer (Click to flip back)' : 'Prompt (Click to reveal answer)'}
             </span>
             <div style="font-size: 16px; font-weight: 600; color: #1e293b; line-height: 1.5;">
-              ${isFlipped ? card.back : card.front}
+              ${escapeQuizHtml(isFlipped ? card.back : card.front)}
             </div>
           </div>
 
@@ -735,12 +642,16 @@ ${generatedText.substring(0, 1500)}`;
 
           <!-- Close button -->
           <div style="text-align: right; margin-top: 12px;">
+            ${openSource && card.source ? '<button id="btn-flashcard-source" class="workspace-button">Open source passage</button>' : ''}
             <button id="btn-close-flashcards" style="font-size: 11px; color: #64748b; background: transparent; border: none; cursor: pointer;">Close Review</button>
           </div>
         </div>
       `;
 
       // Event handlers
+      modal.querySelector('#btn-flashcard-source')?.addEventListener('click', async () => {
+        if (await openSource(card.source)) modal.querySelector('#btn-close-flashcards')?.click();
+      });
       const faceEl = modal.querySelector('#flashcard-face');
       if (faceEl) {
         faceEl.addEventListener('click', () => {
@@ -787,13 +698,14 @@ ${generatedText.substring(0, 1500)}`;
   // SM-2 SPACED REPETITION SCHEDULER
   // ──────────────────────────────────────────────────────────────────
 
-  createCard({ front, back, tag = 'General', pageNum = 1 }) {
+  createCard({ front, back, tag = 'General', pageNum = 1, source = null }) {
     const card = {
       id: `card_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
       front: String(front).trim(),
       back: String(back).trim(),
       tag,
       pageNum: Number(pageNum) || 1,
+      ...(source ? { source } : {}),
       repetitions: 0,
       interval: 1,
       easinessFactor: 2.5,
@@ -812,6 +724,11 @@ ${generatedText.substring(0, 1500)}`;
     if (!card) return null;
 
     const q = Math.max(0, Math.min(5, Math.round(Number(grade))));
+    const previous = Number.isInteger(card.lastGrade) ? 1 : 0;
+    const stats = card.reviewStats ??= { attempts: previous, missed: previous && card.lastGrade < 3 ? 1 : 0 };
+    stats.attempts++;
+    if (q < 3) stats.missed++;
+    card.lastGrade = q;
 
     if (q >= 3) {
       if (card.repetitions === 0) {
@@ -845,4 +762,11 @@ ${generatedText.substring(0, 1500)}`;
   getAllCards() {
     return this.flashcards;
   }
+}
+
+
+function escapeQuizHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[char]);
 }

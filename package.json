@@ -1,14 +1,14 @@
 {
   "name": "docly",
   "version": "1.0.0",
-  "description": "Docly — ONLYOFFICE Desktop Editors Suite for Documents, Spreadsheets & PDFs",
+  "description": "Windows PDF editor and study workspace with local OCR and optional Ollama integration",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
     "desktop": "electron .",
     "app": "electron .",
     "web": "node server.js",
-    "serve": "npx serve -l 3000 .",
+    "serve": "node server.js",
     "test": "node tests/run-suite.js",
     "test:phase1": "node tests/run-suite.js phase1-tests.js",
     "test:phase2": "node tests/run-suite.js phase2-tests.js",
@@ -26,7 +26,7 @@
   "build": {
     "appId": "com.docly.desktopeditors",
     "productName": "Docly Desktop Editors",
-    "copyright": "Copyright © 2026 Antigravity",
+    "copyright": "Copyright © 2026 Docly contributors",
     "directories": {
       "output": "dist",
       "buildResources": "assets"
@@ -41,6 +41,9 @@
       "src/**/*",
       "vendor/**/*",
       "KNOWN_ISSUES.md",
+      "LICENSE",
+      "THIRD_PARTY_NOTICES.md",
+      "licenses/**/*",
       {
         "from": "assets",
         "to": "assets"
@@ -87,7 +90,7 @@
   },
   "keywords": [
     "docly",
-    "onlyoffice",
+    "ocr",
     "desktop-editors",
     "pdf-editor",
     "docx",
@@ -95,7 +98,7 @@
     "word-processor",
     "spreadsheet"
   ],
-  "author": "Antigravity",
+  "author": "Docly contributors",
   "license": "MIT",
   "devDependencies": {
     "@playwright/test": "^1.65.1",

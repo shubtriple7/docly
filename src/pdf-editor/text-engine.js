@@ -101,6 +101,10 @@ export class TextEngine {
     const pageParas = this.detectParagraphs(lines, pageNum);
     this.paragraphs.set(pageNum, pageParas);
 
+    const state = this.store.getState();
+    const activeDoc = state.documents.find((doc) => doc.id === state.activeDocId);
+    const savedEdits = new Map((activeDoc?.edits?.[pageNum] || []).map((edit) => [edit.lineId, edit]));
+
     // Create interactive blocks for each line
     lines.forEach((line) => {
       const fullText = line.parts.join('');
@@ -191,6 +195,20 @@ export class TextEngine {
         );
       });
 
+      const saved = savedEdits.get(lineId);
+      if (saved && typeof saved.text === 'string') {
+        const scale = saved.fontSizePx > 0 ? metrics.fontSizePx / saved.fontSizePx : 1;
+        block.dataset.currentText = saved.text;
+        maskManager.renderMask({
+          ...saved,
+          left: parseFloat(block.style.left),
+          top: parseFloat(block.style.top),
+          width: saved.width * scale,
+          height: saved.height * scale,
+          fontSizePx: saved.fontSizePx * scale,
+          letterSpacingPx: saved.letterSpacingPx * scale
+        });
+      }
       overlay.appendChild(block);
     });
   }

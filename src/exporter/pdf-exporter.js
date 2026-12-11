@@ -9,6 +9,14 @@ import { normalizePdfLink } from '../pdf-editor/pdf-link.js';
 
 export { renderEditedRun };
 
+export function hasDigitalSignature(pdfDoc) {
+  const { PDFName, PDFSignature } = window.PDFLib;
+  const signatureValue = PDFName.of('V');
+  return pdfDoc.catalog.has(PDFName.of('Perms')) || pdfDoc.getForm().getFields().some((field) =>
+    field instanceof PDFSignature && field.acroField.dict.has(signatureValue)
+  );
+}
+
 export class PdfExporter {
   constructor(store, eventBus) {
     this.store = store;
@@ -43,6 +51,15 @@ export class PdfExporter {
       throw new Error('No active PDF document loaded to export.');
     }
     if (activeDoc.sourceEncrypted) throw new Error('Encrypted PDFs can be opened but cannot be saved or exported.');
+    if (options.preserveOriginal &&
+        !Object.values(activeDoc.edits || {}).some((edits) => edits?.length) &&
+        !Object.values(activeDoc.signatures || {}).some((signatures) => signatures?.length) &&
+        !Object.keys(activeDoc.formData || {}).length &&
+        !activeDoc.highlights?.length &&
+        !activeDoc.pdfAnnotations?.length &&
+        !activeDoc.inkStrokes?.length) {
+      return activeDoc.pdfBytes;
+    }
     const name = outputFileName || activeDoc.title || 'exported_document.pdf';
     return this.exportDocument(activeDoc.pdfBytes, activeDoc.edits || {}, name, options);
   }
@@ -63,11 +80,7 @@ export class PdfExporter {
       }
       throw error;
     }
-    const signatureValue = PDFLib.PDFName.of('V');
-    const signed = pdfDoc.getForm().getFields().some((field) =>
-      field instanceof PDFLib.PDFSignature && field.acroField.dict.has(signatureValue)
-    ) || pdfDoc.catalog.has(PDFLib.PDFName.of('Perms'));
-    if (signed && !window.confirm('Saving a new copy will invalidate existing digital signatures. Continue?')) {
+    if (!options.forPrint && hasDigitalSignature(pdfDoc) && !window.confirm('Saving a new copy will invalidate existing digital signatures. Continue?')) {
       return null;
     }
 

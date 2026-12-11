@@ -81,7 +81,7 @@ export class SessionManager {
   }
 
   bindEvents() {
-    const events = ['doc:created', 'doc:closed', 'doc:switched', 'text:edited', 'theme:changed'];
+    const events = ['doc:created', 'doc:closed', 'doc:switched', 'doc:modified', 'form:changed', 'text:edited', 'theme:changed'];
     events.forEach((evt) => {
       this.eventBus.on(evt, () => this.debounceSave());
     });
@@ -117,7 +117,8 @@ export class SessionManager {
   }
 
   setAutosaveInterval(seconds) {
-    this.intervalSeconds = Number(seconds) || 30;
+    const interval = Number(seconds);
+    this.intervalSeconds = seconds !== null && seconds !== '' && Number.isFinite(interval) && interval >= 0 ? interval : 30;
     this.isAutosaveEnabled = this.intervalSeconds > 0;
     this.startAutosaveLoop();
   }
@@ -133,10 +134,11 @@ export class SessionManager {
     const state = this.store.getState();
     let snapshotBudget = window.electronAPI ? 4 * 1024 * 1024 : 256 * 1024;
     const documents = (state.documents || []).map((doc) => {
-      let pdfSnapshot = null;
-      if (doc.type === 'pdf' && !doc.filePath && doc.pdfBytes?.byteLength <= snapshotBudget) {
-        snapshotBudget -= doc.pdfBytes.byteLength;
-        pdfSnapshot = doc.pdfBytes.toBase64();
+      let sourceSnapshot = null;
+      const sourceBytes = doc.type === 'pdf' ? doc.pdfBytes : doc.officeBytes;
+      if ((!doc.filePath || doc.isModified) && sourceBytes?.byteLength <= snapshotBudget) {
+        snapshotBudget -= sourceBytes.byteLength;
+        sourceSnapshot = sourceBytes.toBase64();
       }
       let scrollY = 0;
       const vp = document.getElementById('paper-viewport') || document.querySelector('.editor-scroll-container');
@@ -148,12 +150,19 @@ export class SessionManager {
         type: doc.type,
         title: doc.title,
         filePath: doc.filePath || null,
-        pdfSnapshot,
+        pdfSnapshot: doc.type === 'pdf' ? sourceSnapshot : null,
+        officeSnapshot: doc.officeBytes ? sourceSnapshot : null,
+        nativeOffice: Boolean(doc.officeBytes),
         fingerprint: doc.fingerprint || null,
         scrollPos: scrollY || doc.scrollPos || 0,
         zoomLevel: doc.zoomLevel || state.zoomLevel || 100,
         isModified: Boolean(doc.isModified),
         edits: doc.edits || {},
+        pdfAnnotations: doc.type === 'pdf' ? (doc.pdfAnnotations || []).filter((item) => ['note', 'shape'].includes(item.type)) : null,
+        signatures: doc.type === 'pdf' ? doc.signatures || {} : null,
+        inkStrokes: doc.type === 'pdf' ? doc.inkStrokes || [] : null,
+        formData: doc.type === 'pdf' ? doc.formData || {} : null,
+        sheetState: doc.type === 'xlsx' && !doc.officeBytes ? doc.sheetState : undefined,
         content: doc.type !== 'pdf' ? (doc.content || '') : null
       };
     });
@@ -168,11 +177,21 @@ export class SessionManager {
   }
 
   async saveSession() {
-    const snapshot = this.getSessionSnapshot(true);
-    if (window.electronAPI && window.electronAPI.saveSession) {
-      await window.electronAPI.saveSession(snapshot);
-    } else {
-      localStorage.setItem('docly_session_journal', JSON.stringify(snapshot));
+    try {
+      const snapshot = this.getSessionSnapshot(true);
+      if (window.electronAPI?.saveSession) {
+        const result = await window.electronAPI.saveSession(snapshot);
+        if (!result?.success) throw new Error(result?.error || 'Recovery journal was not written');
+      } else {
+        localStorage.setItem('docly_session_journal', JSON.stringify(snapshot));
+      }
+      this.autosaveWarningShown = false;
+    } catch (error) {
+      if (!this.autosaveWarningShown) {
+        this.autosaveWarningShown = true;
+        console.warn('Recovery autosave failed:', error.message);
+        this.toasts?.show('Recovery could not save your session. Save your changes manually.', 'warning', 8000);
+      }
     }
   }
 
@@ -197,7 +216,9 @@ export class SessionManager {
 
     if (session && session.crashed && Array.isArray(session.documents) && session.documents.length > 0) {
       this.showRecoveryPrompt(session);
+      return true;
     }
+    return false;
   }
 
   showRecoveryPrompt(session) {
@@ -213,15 +234,21 @@ export class SessionManager {
         padding: 5px 0;
         border-bottom: 1px solid rgba(255,255,255,0.05);
       `;
-      item.innerHTML = `
-        <div style="display: flex; align-items: center; gap: 8px;">
-          <span style="font-size: 10px; font-weight: 700; background: var(--accent-doc); color: #fff; padding: 2px 5px; border-radius: 3px; text-transform: uppercase;">${d.type}</span>
-          <span style="font-weight: 500;">${d.title}</span>
-        </div>
-        <span style="font-size: 11px; color: ${d.isModified ? '#ff9800' : '#888'};">
-          ${d.isModified ? 'Unsaved edits' : 'Saved'} • Zoom ${d.zoomLevel}%
-        </span>
-      `;
+      const label = document.createElement('div');
+      label.style.cssText = 'display: flex; align-items: center; gap: 8px;';
+      const type = document.createElement('span');
+      type.style.cssText = 'font-size: 10px; font-weight: 700; background: var(--accent-doc); color: #fff; padding: 2px 5px; border-radius: 3px; text-transform: uppercase;';
+      type.textContent = d.type;
+      const title = document.createElement('span');
+      title.style.fontWeight = '500';
+      title.textContent = d.title;
+      label.append(type, title);
+
+      const status = document.createElement('span');
+      status.style.fontSize = '11px';
+      status.style.color = d.isModified ? '#ff9800' : '#888';
+      status.textContent = `${d.isModified ? 'Unsaved edits' : 'Saved'} • Zoom ${d.zoomLevel}%`;
+      item.append(label, status);
       listEl.appendChild(item);
     });
 
@@ -246,33 +273,38 @@ export class SessionManager {
     this.modal.style.display = 'flex';
   }
 
-  async restoreSession(session) {
+  async restoreSession(session, { preserveOrder = false } = {}) {
     if (!session || !Array.isArray(session.documents)) return;
 
     let restoredCount = 0;
     let failures = 0;
-    const source = [...session.documents].sort((a, b) =>
-      Number(a.id === session.activeDocId) - Number(b.id === session.activeDocId)
-    );
+    let active = null;
+    const source = [...session.documents];
+    if (!preserveOrder) source.sort((a, b) =>
+      Number(a.id === session.activeDocId) - Number(b.id === session.activeDocId));
     for (const docData of source) {
       try {
         let doc;
-        if (docData.type === 'pdf') {
+        if (docData.type === 'pdf' || docData.nativeOffice) {
           const file = docData.filePath ? await window.electronAPI?.readFileBytes(docData.filePath) : null;
-          const snapshot = docData.pdfSnapshot;
+          const snapshot = docData.officeSnapshot ?? docData.pdfSnapshot ?? docData.sourceSnapshot;
           const bytes = file?.bytes ? new Uint8Array(file.bytes) :
             typeof snapshot === 'string' && snapshot.length <= 6 * 1024 * 1024
               ? Uint8Array.fromBase64(snapshot) : null;
-          if (!bytes || !this.reopenPdf) throw new Error('Original PDF is unavailable');
-          doc = await this.reopenPdf(docData, bytes);
-          if (!doc) throw new Error('PDF could not be restored');
+          if (!bytes || !this.reopenDocument) throw new Error('Original file is unavailable');
+          doc = await this.reopenDocument(docData, bytes);
+          if (!doc) throw new Error('Document could not be restored');
         } else {
-          doc = this.tabManager.createDocument(docData.type, docData.title, docData.content);
+          doc = this.tabManager.createDocument(docData.type, docData.title, docData.content, {
+            sheetState: docData.sheetState, filePath: docData.filePath
+          });
           doc.edits = docData.edits || {};
         }
         doc.scrollPos = docData.scrollPos || 0;
         doc.zoomLevel = docData.zoomLevel || 100;
+        doc.workspacePage = docData.workspacePage || null;
         doc.isModified = Boolean(docData.isModified);
+        if (docData.id === session.activeDocId) active = doc;
         restoredCount++;
       } catch (error) {
         console.warn('Failed to recover document:', error.message);
@@ -280,11 +312,21 @@ export class SessionManager {
       }
     }
 
+    if (preserveOrder && active) this.tabManager.switchDocument(active.id);
     if (!failures) await this.saveSession();
     const notice = failures
       ? `Restored ${restoredCount} document(s). ${failures} could not be recovered. Reopen the original files if available.`
       : `Restored ${restoredCount} document(s) from previous session.`;
     this.toasts?.show(notice, failures ? 'warning' : 'success', 3000);
+  }
+
+  async openHistoryCopy(document) {
+    if (!document) return;
+    const dot = document.title.lastIndexOf('.');
+    const title = dot >= 0
+      ? document.title.slice(0, dot) + ' (recovered copy)' + document.title.slice(dot)
+      : document.title + ' (recovered copy)';
+    await this.restoreSession({ documents: [{ ...document, title, filePath: null }], activeDocId: document.id });
   }
 
   async clearSession() {

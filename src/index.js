@@ -1,5 +1,5 @@
 /**
- * Docly — ONLYOFFICE Desktop Editors Engine (Modular ES Architecture)
+ * Docly â€” ONLYOFFICE Desktop Editors Engine (Modular ES Architecture)
  * Central Application Coordinator
  */
 
@@ -11,8 +11,13 @@ import { TabManager } from './core/tab-manager.js';
 import { ZoomController } from './viewer/zoom-controller.js';
 import { ThumbnailDrawer } from './viewer/thumbnail-drawer.js';
 import { PdfViewer } from './viewer/pdf-viewer.js';
+import { readOfficePreview } from './office/office-preview.js';
+import { writeOfficeDocument } from './office/office-writer.js';
+import { DocumentTools } from './ui/document-tools.js';
+import { ReadingLibrary } from './study/reading-library.js';
+import { PortableWorkspace } from './study/portable-workspace.js';
 import { TextEngine } from './pdf-editor/text-engine.js';
-import { PdfExporter } from './exporter/pdf-exporter.js';
+import { PdfExporter, hasDigitalSignature } from './exporter/pdf-exporter.js';
 import { StudyManager } from './study/study-manager.js';
 import { RevisionPanel } from './study/revision-panel.js';
 import { QuizEngine } from './study/quiz-engine.js';
@@ -55,14 +60,14 @@ export class DoclyApp {
     this.exporter = new PdfExporter(this.store, this.eventBus);
     this.study = new StudyManager(this.store, this.eventBus, this.toasts);
     this.revisionPanel = new RevisionPanel(this.study, this.store, this.eventBus, this.toasts);
-    this.quizEngine = new QuizEngine(this.store, this.eventBus, this.toasts);
+    this.ai = new AiRouter(this.eventBus);
+    this.quizEngine = new QuizEngine(this.store, this.eventBus, this.toasts, this.ai.ollama);
     this.pastPapers = new PastPaperAnalyzer(this.store, this.eventBus, this.toasts);
     this.studyTracker = new StudyTracker(this.store, this.eventBus, this.toasts);
     this.study.setPdfViewer(this.pdfViewer);
-    this.ai = new AiRouter(this.eventBus);
     this.sessionManager = new SessionManager(this.store, this.eventBus, this.toasts, this.tabManager);
-    this.sessionManager.reopenPdf = (doc, bytes) =>
-      this.openFileFromBytes(doc.title, bytes, null, doc.filePath, doc.edits);
+    this.sessionManager.reopenDocument = (doc, bytes) =>
+      this.openFileFromBytes(doc.title, bytes, null, doc.filePath, doc.edits, doc.formData, doc);
     this.palette = new CommandPalette(this.commands, this.store, this.eventBus);
     this.ribbon = new RibbonBar(this.store, this.eventBus, this.commands);
     this.hub = new HubView(this.store, this.eventBus, this.tabManager);
@@ -83,6 +88,9 @@ export class DoclyApp {
     this.annotations.setStudyManager(this.study);
     this.thumbnails.setPageManager(this.pageManager);
     this.sheetGrid = null;
+    this.documentTools = new DocumentTools(this);
+    this.readingLibrary = new ReadingLibrary(this);
+    this.portableWorkspace = new PortableWorkspace(this);
     this.submitAiPrompt = null;
   }
 
@@ -171,6 +179,14 @@ export class DoclyApp {
     if (sheetMount) {
       this.sheetGrid = new SpreadsheetGrid(sheetMount);
       this.sheetGrid.init();
+      this.sheetGrid.onChange = (editingCell) => {
+        const doc = this.sheetDocument;
+        if (doc) {
+          doc.sheetState = this.sheetGrid.getState(editingCell);
+          doc.isModified = true;
+          this.eventBus.emit('doc:modified', doc);
+        }
+      };
     }
 
     const presMount = document.getElementById('presentation-mount');
@@ -196,8 +212,93 @@ export class DoclyApp {
     console.log('Docly Modular Engine initialized successfully.');
   }
 
+  async startRevisionQuiz() {
+    const doc = this.getActiveDocument();
+    let contextText = '';
+    if (doc?.type === 'pdf') {
+      const docKey = this.study.getActiveDocKey();
+      const highlights = docKey ? this.study.getAllHighlights(docKey) : [];
+      contextText = highlights.map((h) => [h.text, h.note].filter(Boolean).join(' ')).join('\n\n').trim();
+      if (!contextText) contextText = (await this.extractActivePdfText(5)).text.trim();
+    } else if (doc?.type === 'docx') {
+      contextText = document.getElementById('active-document-body')?.innerText.trim() || '';
+    }
+    if (doc !== this.getActiveDocument()) return;
+    if (!contextText) {
+      this.toasts.show('Open a document with readable text or add a highlight to start a revision quiz.', 'info');
+      return;
+    }
+    this.toasts.show('Generating revision quiz...', 'info', 1500);
+    const questions = await this.quizEngine.generateQuestions({ contextText, questionType: 'mcq', count: 5 });
+    const isCurrent = () => doc === this.getActiveDocument();
+    if (isCurrent()) this.quizEngine.startInteractiveQuiz(questions, doc.title, false, contextText, isCurrent);
+  }
+
+  async printActiveDocument() {
+    const doc = this.getActiveDocument();
+    if (!doc) {
+      this.toasts.show('Open a document to print.', 'info');
+      return;
+    }
+    if (doc.officeBytes || !['pdf', 'docx', 'xlsx', 'txt', 'html', 'htm'].includes(doc.type)) {
+      this.toasts.show('Printing is unavailable for this document type or preview.', 'info');
+      return;
+    }
+    if (document.getElementById('print-document')) return;
+    document.getElementById('file-menu-overlay')?.classList.add('hidden');
+    const output = document.createElement('div');
+    output.id = 'print-document';
+    document.body.appendChild(output);
+    let task;
+    try {
+      if (doc.type === 'pdf') {
+        let pdf = this.pdfViewer.pdfDoc;
+        if (!doc.sourceEncrypted) {
+          const bytes = await this.exporter.exportPdf(null, { download: false, preserveOriginal: true, forPrint: true });
+          if (!bytes) return;
+          task = window.pdfjsLib.getDocument({ data: bytes.slice() });
+          pdf = await task.promise;
+        }
+        if (!pdf) throw new Error('The PDF is still loading.');
+        for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber++) {
+          const page = await pdf.getPage(pageNumber);
+          const original = page.getViewport({ scale: 1 });
+          const viewport = page.getViewport({ scale: Math.min(1.5, 1600 / Math.max(original.width, original.height)) });
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.ceil(viewport.width);
+          canvas.height = Math.ceil(viewport.height);
+          await page.render({ canvas, viewport, intent: 'print' }).promise;
+          const sheet = document.createElement('div');
+          sheet.className = 'docly-print-page';
+          sheet.appendChild(canvas);
+          output.appendChild(sheet);
+        }
+      } else {
+        const content = doc.type === 'xlsx' ? document.querySelector('.docly-sheet-table') : this.docxEditor.getEditorElement();
+        if (content) output.appendChild(content.cloneNode(true));
+      }
+      if (doc !== this.getActiveDocument()) return;
+      if (window.electronAPI?.printDocument) {
+        const result = await window.electronAPI.printDocument();
+        if (!result.success && !/cancel/i.test(result.error || '')) throw new Error(result.error || 'The print job failed.');
+      } else {
+        window.print();
+      }
+    } catch (error) {
+      this.toasts.show(`Print failed: ${error.message}`, 'error');
+    } finally {
+      output.remove();
+      if (task) await task.destroy().catch(() => {});
+    }
+  }
+
   registerCoreCommands() {
-    // ── FILE COMMANDS ──
+    this.commands.register('tools.documents', {
+      name: 'Document tools',
+      category: 'File',
+      run: () => this.documentTools.open()
+    });
+    // â”€â”€ FILE COMMANDS â”€â”€
     this.commands.register('file.new-doc', {
       name: 'New Document (DOCX)',
       category: 'File',
@@ -242,7 +343,10 @@ export class DoclyApp {
       name: 'Open File...',
       category: 'File',
       shortcut: 'ctrl+o',
-      run: () => this.openFileDialogPrompt()
+      run: () => {
+        document.getElementById('file-menu-overlay')?.classList.add('hidden');
+        return this.openFileDialogPrompt();
+      }
     });
 
     this.commands.register('file.save', {
@@ -251,31 +355,58 @@ export class DoclyApp {
       shortcut: 'ctrl+s',
       run: async () => {
         const active = this.getActiveDocument();
-        if (!active || active.type !== 'pdf' || !active.pdfBytes) {
-          this.toasts.show('Save is available for open PDF documents.', 'warning');
+        const editableOffice = ['docx', 'xlsx'].includes(active?.type) && !active.officeBytes;
+        if (!active || (!editableOffice && !active.officeBytes && (active.type !== 'pdf' || !active.pdfBytes))) {
+          this.toasts.show('Open a supported file to use native Save.', 'warning');
           return;
         }
         try {
           const api = window.electronAPI;
           if (!api?.saveFileDialog || !api.saveFileBytes) {
+            if (active.officeBytes || editableOffice) {
+              const bytes = active.officeBytes || await writeOfficeDocument(active);
+              this.downloadBlob(new Blob([bytes]), active.title);
+              return;
+            }
             const bytes = await this.exporter.exportPdf();
             if (bytes) this.toasts.show('PDF download started.', 'info');
             return;
           }
           const target = await api.saveFileDialog(active.title);
           if (!target || this.getActiveDocument() !== active) return;
-          const bytes = await this.exporter.exportPdf(null, { download: false });
+          const format = active.type;
+          if (!target.toLowerCase().endsWith('.' + format)) throw new Error(`Choose a filename with the .${format} extension`);
+          const bytes = active.officeBytes || (editableOffice ? await writeOfficeDocument(active) :
+            await this.exporter.exportPdf(null, { download: false, preserveOriginal: true }));
           if (!bytes) return;
           const result = await api.saveFileBytes(target, bytes);
-          if (!result.success) throw new Error(result.error || 'Could not write the PDF');
+          if (!result.success) throw new Error(result.error || 'Could not write the document');
           active.filePath = target;
           active.isModified = false;
+          if (this.readingLibrary.entry(active)) this.readingLibrary.queueSave();
           this.hub.recordRecent(active);
-          this.toasts.show(`Saved ${active.title}`, 'success');
+          const message = result.backupPath
+            ? `Saved ${active.title}. Previous copy: ${result.backupPath}`
+            : `Saved ${active.title}`;
+          this.toasts.show(message, 'success');
         } catch (error) {
           this.toasts.show(`Save failed: ${error.message}`, 'error');
         }
       }
+    });
+
+    this.commands.register('file.save-as', {
+      name: 'Save As...',
+      category: 'File',
+      shortcut: 'ctrl+shift+s',
+      run: () => this.commands.execute('file.save')
+    });
+
+    this.commands.register('file.print', {
+      name: 'Print...',
+      category: 'File',
+      shortcut: 'ctrl+p',
+      run: () => this.printActiveDocument()
     });
 
     this.commands.register('file.export-docx', {
@@ -350,7 +481,7 @@ export class DoclyApp {
       }
     });
 
-    // ── EDIT & CLIPBOARD COMMANDS ──
+    // â”€â”€ EDIT & CLIPBOARD COMMANDS â”€â”€
     this.commands.register('edit.undo', {
       name: 'Undo',
       category: 'Edit',
@@ -485,7 +616,7 @@ export class DoclyApp {
       }
     });
 
-    // ── FONT FORMATTING COMMANDS ──
+    // â”€â”€ FONT FORMATTING COMMANDS â”€â”€
     this.commands.register('format.font-grow', {
       name: 'Increase Font Size',
       category: 'Format',
@@ -679,7 +810,7 @@ export class DoclyApp {
       }
     });
 
-    // ── INSERT COMMANDS ──
+    // â”€â”€ INSERT COMMANDS â”€â”€
     this.commands.register('insert.table', {
       name: 'Insert Table',
       category: 'Insert',
@@ -764,7 +895,7 @@ export class DoclyApp {
       }
     });
 
-    // ── LAYOUT COMMANDS ──
+    // â”€â”€ LAYOUT COMMANDS â”€â”€
     this.commands.register('layout.margins', {
       name: 'Page Margins',
       category: 'Layout',
@@ -838,7 +969,7 @@ export class DoclyApp {
       }
     });
 
-    // ── REVIEW COMMANDS ──
+    // â”€â”€ REVIEW COMMANDS â”€â”€
     this.commands.register('review.word-count', {
       name: 'Word Count Statistics',
       category: 'Review',
@@ -869,7 +1000,7 @@ export class DoclyApp {
       }
     });
 
-    // ── VIEW COMMANDS ──
+    // â”€â”€ VIEW COMMANDS â”€â”€
     this.commands.register('view.pagelayout', {
       name: 'Page Layout View',
       category: 'View',
@@ -954,7 +1085,7 @@ export class DoclyApp {
       }
     });
 
-    // ── PDF TOOLS COMMANDS ──
+    // â”€â”€ PDF TOOLS COMMANDS â”€â”€
     this.commands.register('pdf.mode-edit', {
       name: 'Edit PDF Text',
       category: 'PDF Tools',
@@ -1044,7 +1175,7 @@ export class DoclyApp {
     });
 
     this.commands.register('pdf.rotate-page', {
-      name: 'Rotate Page 90° Clockwise',
+      name: 'Rotate Page 90Â° Clockwise',
       category: 'PDF Tools',
       supportedTypes: ['pdf'],
       disabledReason: 'Only available in PDF mode',
@@ -1118,7 +1249,7 @@ export class DoclyApp {
       }
     });
 
-    // ── AI COMMANDS (Self-contained, non-blocking) ──
+    // â”€â”€ AI COMMANDS (Self-contained, non-blocking) â”€â”€
     this.commands.register('ai.toggle', {
       name: 'Toggle AI Assistant Drawer',
       category: 'AI',
@@ -1170,23 +1301,7 @@ export class DoclyApp {
     this.commands.register('ai.quiz', {
       name: 'Revision Quiz',
       category: 'AI',
-      run: async () => {
-        const doc = this.store.getState().documents.find((d) => d.id === this.store.getState().activeDocId);
-        const title = doc ? doc.title : 'Revision Quiz';
-        const highlights = this.study.getAllHighlights();
-        let contextText = highlights.length > 0 ?
-          highlights.map((h) => `${this.study.getTag(h.tag).label}: ${h.text}\nNote: ${h.note}`).join('\n\n') : '';
-        if (!contextText && doc && doc.type === 'pdf') {
-          const extracted = await this.extractActivePdfText(5);
-          contextText = extracted.text.slice(0, 4000);
-        }
-        if (!contextText) {
-          contextText = document.getElementById('active-document-body')?.innerText || 'Document study concepts and core definitions.';
-        }
-        this.toasts.show('Generating quiz...', 'info', 1500);
-        const questions = await this.quizEngine.generateQuestions({ contextText, questionType: 'mcq', count: 5 });
-        this.quizEngine.startInteractiveQuiz(questions, title);
-      }
+      run: () => this.startRevisionQuiz()
     });
 
     this.commands.register('ai.key-terms', {
@@ -1226,7 +1341,7 @@ export class DoclyApp {
       }
     });
 
-    // ── STUDY & REVISION COMMANDS ──
+    // â”€â”€ STUDY & REVISION COMMANDS â”€â”€
     this.commands.register('study.highlight-selection', {
       name: 'Highlight Selected Text',
       category: 'Study',
@@ -1249,23 +1364,7 @@ export class DoclyApp {
     this.commands.register('study.quiz-me', {
       name: 'Interactive Revision Quiz',
       category: 'Study',
-      run: async () => {
-        const doc = this.store.getState().documents.find((d) => d.id === this.store.getState().activeDocId);
-        const title = doc ? doc.title : 'Revision';
-        const highlights = this.study.getAllHighlights();
-        let contextText = highlights.length > 0 ?
-          highlights.map((h) => `${this.study.getTag(h.tag).label}: ${h.text}\nNote: ${h.note}`).join('\n\n') : '';
-        if (!contextText && doc && doc.type === 'pdf') {
-          const extracted = await this.extractActivePdfText(5);
-          contextText = extracted.text.slice(0, 4000);
-        }
-        if (!contextText) {
-          contextText = document.getElementById('active-document-body')?.innerText || 'Document concepts and architecture.';
-        }
-        this.toasts.show('Generating revision quiz...', 'info', 1500);
-        const questions = await this.quizEngine.generateQuestions({ contextText, questionType: 'mcq', count: 5 });
-        this.quizEngine.startInteractiveQuiz(questions, title);
-      }
+      run: () => this.startRevisionQuiz()
     });
 
     this.commands.register('study.past-papers', {
@@ -1320,7 +1419,7 @@ export class DoclyApp {
       name: 'Review Study Flashcards (SM-2)',
       category: 'Study',
       run: () => {
-        this.quizEngine.startFlashcardReview();
+        this.quizEngine.startFlashcardReview(null, (source) => this.documentTools.openStudySource(source));
       }
     });
 
@@ -1332,7 +1431,7 @@ export class DoclyApp {
       }
     });
 
-    // ── PHASE 5: POLISH, SHORTCUTS, PREFERENCES & SESSION ──
+    // â”€â”€ PHASE 5: POLISH, SHORTCUTS, PREFERENCES & SESSION â”€â”€
     this.commands.register('help.shortcuts', {
       name: 'Keyboard Shortcuts Reference Screen',
       category: 'Help',
@@ -1363,7 +1462,8 @@ export class DoclyApp {
       name: 'Restore Previous Session Tabs & Edits',
       category: 'File',
       run: async () => {
-        await this.sessionManager.checkCrashRecovery();
+        const available = await this.sessionManager.checkCrashRecovery();
+        if (!available) this.toasts.show('No session is available to restore.', 'info');
       }
     });
 
@@ -1400,6 +1500,13 @@ export class DoclyApp {
     }
   }
 
+  restoreWorkspacePage(doc) {
+    if (!doc.workspacePage || this.getActiveDocument() !== doc || this.pdfViewer.activePdfId !== doc.id) return;
+    const number = Math.min(doc.workspacePage, this.pdfViewer.pdfDoc?.numPages || 1);
+    doc.workspacePage = null;
+    this.pdfViewer.scrollToPage(number);
+  }
+
   bindGlobalEvents() {
     // Keyboard Shortcuts
     window.addEventListener('keydown', (e) => {
@@ -1411,22 +1518,13 @@ export class DoclyApp {
       this.showHub();
     });
 
-    // New Tab Button
-    document.getElementById('btn-new-tab')?.addEventListener('click', () => {
-      this.tabManager.createDocument('docx');
-      this.showEditor();
-    });
+    this.commands.bindButton('btn-new-tab', 'file.new-doc');
+    this.docxEditor.getEditorElement()?.addEventListener('input', () => this.docxEditor.notifyChange());
 
     // Titlebar Quick Access Buttons
-    document.getElementById('qa-save-btn')?.addEventListener('click', () => {
-      this.commands.execute('file.save');
-    });
-    document.getElementById('qa-undo-btn')?.addEventListener('click', () => {
-      this.commands.execute('edit.undo');
-    });
-    document.getElementById('qa-redo-btn')?.addEventListener('click', () => {
-      this.commands.execute('edit.redo');
-    });
+    this.commands.bindButton('qa-save-btn', 'file.save');
+    this.commands.bindButton('qa-undo-btn', 'edit.undo');
+    this.commands.bindButton('qa-redo-btn', 'edit.redo');
 
     // Titlebar AI Assistant Button
     document.getElementById('titlebar-ai-btn')?.addEventListener('click', () => {
@@ -1438,22 +1536,46 @@ export class DoclyApp {
       this.settings.open();
     });
 
-    // ── HUB & FILE OPENING HANDLERS ──
+    // â”€â”€ HUB & FILE OPENING HANDLERS â”€â”€
     document.getElementById('hub-open-file-btn')?.addEventListener('click', (e) => {
       e.preventDefault();
       this.openFileDialogPrompt();
     });
 
-    document.getElementById('hub-browse-computer-btn')?.addEventListener('click', (e) => {
-      e.preventDefault();
-      this.openFileDialogPrompt();
+    this.commands.bindButton('hub-open-file-btn', 'file.open');
+    this.commands.bindButton('hub-document-tools-btn', 'tools.documents');
+    this.commands.bindButton('editor-document-tools-btn', 'tools.documents');
+    this.commands.bindButton('hub-browse-computer-btn', 'file.open');
+    this.commands.bindButton('workspace-restore-btn', 'file.restore-session');
+    this.commands.bindButton('workspace-save-btn', 'file.save');
+    this.commands.bindButton('btn-file-tab-print', 'file.print');
+    this.commands.bindButton('workspace-zoom-out', 'view.zoom-out');
+    this.commands.bindButton('workspace-zoom-in', 'view.zoom-in');
+    this.commands.bindButton('workspace-zoom-reset', 'view.zoom-100');
+    const createCommands = { docx: 'file.new-doc', xlsx: 'file.new-sheet', pptx: 'file.new-pres', pdf: 'file.new-pdf' };
+    document.querySelectorAll('#hub-view [data-create-type]').forEach((button) => {
+      this.commands.bindButton(button, createCommands[button.dataset.createType]);
+    });
+    const previousPage = document.getElementById('workspace-page-prev');
+    const nextPage = document.getElementById('workspace-page-next');
+    for (const [button, offset] of [[previousPage, -1], [nextPage, 1]]) {
+      button.addEventListener('click', () => {
+        const page = this.thumbnails.activePageNum + offset;
+        if (page < 1 || page > this.thumbnails.totalPages) return;
+        this.thumbnails.setActivePage(page);
+        this.eventBus.emit('page:jump', page);
+      });
+    }
+    this.eventBus.on('page:active', ({ page, total }) => {
+      document.getElementById('workspace-page-count').textContent = total ? page + ' / ' + total : 'Page â€”';
+      previousPage.disabled = page <= 1;
+      nextPage.disabled = page >= total;
+    });
+    this.eventBus.on('zoom:changed', ({ zoomLevel }) => {
+      document.getElementById('workspace-zoom-reset').textContent = zoomLevel + '%';
     });
 
-    document.getElementById('btn-file-tab-open')?.addEventListener('click', (e) => {
-      e.preventDefault();
-      document.getElementById('file-menu-overlay')?.classList.add('hidden');
-      this.openFileDialogPrompt();
-    });
+    this.commands.bindButton('btn-file-tab-open', 'file.open');
 
     // Hidden File Input Change Handler (Handles File Browser / Native Picker Selection)
     const hiddenFileInput = document.getElementById('hidden-file-input');
@@ -1521,7 +1643,7 @@ export class DoclyApp {
       document.getElementById('editor-right-drawer')?.classList.add('hidden');
     });
 
-    // ── AI Assistant Drawer Interactions ──
+    // â”€â”€ AI Assistant Drawer Interactions â”€â”€
     this.ai.init(this.pdfViewer, this.study);
 
     const submitAiPrompt = async (promptText) => {
@@ -1579,7 +1701,7 @@ export class DoclyApp {
         if (act === 'summarize') prompt = 'Summarize the essential topics in this document.';
         else if (act === '5marks') prompt = 'Generate 5-mark exam questions with marking scheme.';
         else if (act === 'explain') prompt = 'Explain core technical concepts and architectural diagrams.';
-        else if (act === 'quiz') prompt = 'Generate a 5-question revision quiz with answers.';
+        else if (act === 'quiz') return this.commands.execute('ai.quiz');
         submitAiPrompt(prompt);
       });
     });
@@ -1613,8 +1735,20 @@ export class DoclyApp {
           case 'new-doc':
             this.commands.execute('file.new-doc');
             break;
+          case 'new-sheet':
+            this.commands.execute('file.new-sheet');
+            break;
+          case 'new-pdf':
+            this.commands.execute('file.new-pdf');
+            break;
           case 'save-doc':
             this.commands.execute('file.save');
+            break;
+          case 'save-as':
+            this.commands.execute('file.save-as');
+            break;
+          case 'print-doc':
+            this.commands.execute('file.print');
             break;
           case 'open-shortcuts':
             this.shortcutsModal.open();
@@ -1663,10 +1797,13 @@ export class DoclyApp {
     });
 
     // Listen to document switched events
-    this.eventBus.on('doc:switched', (doc) => {
+    this.eventBus.on('doc:switched', async (doc) => {
       this.ai.activateDocument(doc.id);
       this.onDocumentSwitched(doc);
-      if (doc.type === 'pdf') this.pdfViewer.showDocument(doc.id);
+      if (doc.type === 'pdf') {
+        await this.pdfViewer.showDocument(doc.id);
+        this.restoreWorkspacePage(doc);
+      }
     });
     this.eventBus.on('doc:closed', (documentId) => {
       this.pdfViewer.closeDocument(documentId);
@@ -1677,6 +1814,9 @@ export class DoclyApp {
     // Jump to page requests
     this.eventBus.on('page:jump', (pageNum) => {
       this.pdfViewer.scrollToPage(pageNum);
+    });
+    this.eventBus.on('page:active', ({ page }) => {
+      this.readingLibrary.visit(this.getActiveDocument(), page);
     });
 
     // View changed requests
@@ -1704,6 +1844,12 @@ export class DoclyApp {
   onDocumentSwitched(doc) {
     if (!doc) return;
 
+    this.ocrEngine.dismissBanner();
+    const sheetDoc = doc.type === 'xlsx' && !doc.officeBytes ? doc : null;
+    if (sheetDoc && sheetDoc !== this.sheetDocument) this.sheetGrid?.loadState(sheetDoc.sheetState);
+    this.sheetDocument = sheetDoc;
+
+
     // Toggle stage containers
     const docxContainer = document.getElementById('docx-container');
     const pdfContainer = document.getElementById('pdf-container');
@@ -1715,18 +1861,27 @@ export class DoclyApp {
     if (sheetContainer) sheetContainer.classList.add('hidden');
     if (presContainer) presContainer.classList.add('hidden');
 
-    if (doc.type === 'pdf') {
+    const office = document.getElementById('office-preview');
+    const importedOffice = Boolean(doc.officeBytes);
+    office.classList.toggle('hidden', !importedOffice);
+    office.querySelector('pre').textContent = importedOffice ? doc.officePreview : '';
+    if (!importedOffice && doc.type === 'pdf') {
       if (pdfContainer) pdfContainer.classList.remove('hidden');
-    } else if (doc.type === 'xlsx') {
+    } else if (!importedOffice && doc.type === 'xlsx') {
       if (sheetContainer) sheetContainer.classList.remove('hidden');
-    } else if (doc.type === 'pptx') {
+    } else if (!importedOffice && doc.type === 'pptx') {
       if (presContainer) presContainer.classList.remove('hidden');
     } else {
-      if (docxContainer) docxContainer.classList.remove('hidden');
+      if (!importedOffice && docxContainer) {
+        docxContainer.classList.remove('hidden');
+        this.docxEditor.getEditorElement().setHTML(doc.content);
+      }
     }
 
+    this.hub.updateDocument(doc);
+
     // Update Window and Document Titles
-    document.title = `${doc.title} — Docly`;
+    document.title = `${doc.title} â€” Docly`;
     const infoTitle = document.getElementById('doc-info-title');
     const infoType = document.getElementById('doc-info-type');
     if (infoTitle) infoTitle.textContent = doc.title;
@@ -1793,15 +1948,34 @@ export class DoclyApp {
     }
   }
 
-  async openFileFromBytes(name, bytes, password = null, filePath = null, edits = {}) {
+  async openFileFromBytes(name, bytes, password = null, filePath = null, edits = {}, formData = null, markup = {}) {
     const ext = name.split('.').pop().toLowerCase();
+    if (['docx', 'xlsx', 'pptx'].includes(ext)) {
+      try {
+        const result = await readOfficePreview(bytes, ext, true);
+        const doc = typeof result === 'string'
+          ? this.tabManager.createDocument(ext, name, null, { officePreview: result, officeBytes: bytes.slice(), filePath })
+          : this.tabManager.createDocument(ext, name, result.content, { sheetState: result.sheetState, filePath });
+        if (filePath) this.hub.recordRecent(doc);
+        return doc;
+      } catch {
+        this.toasts.show(`Cannot import ${name}. The Office package is invalid or unsupported.`, 'warning');
+        return null;
+      }
+    }
     if (!['pdf', 'txt', 'html', 'htm'].includes(ext)) {
       this.toasts.show(`Cannot import ${name}. Supported files are PDF, plain text, and HTML source.`, 'warning');
       return null;
     }
-    const doc = this.tabManager.createDocument(ext, name);
+    const text = ext === 'pdf' ? '' : new TextDecoder().decode(bytes);
+    const content = ext === 'pdf' ? '' : `<h1>${escapeHtml(name)}</h1><p>${escapeHtml(text).replace(/\n/g, '<br>')}</p>`;
+    const doc = this.tabManager.createDocument(ext, name, content);
     doc.filePath = filePath || null;
     doc.edits = edits || {};
+    if (formData) doc.formData = Object.assign(Object.create(null), formData);
+    if (markup.signatures) doc.signatures = markup.signatures;
+    if (Array.isArray(markup.inkStrokes)) doc.inkStrokes = markup.inkStrokes;
+    if (Array.isArray(markup.pdfAnnotations)) doc.pdfAnnotations = markup.pdfAnnotations;
     // Keep an untouched copy for pdf-lib export (PDF.js worker detaches transferred ArrayBuffers)
     doc.pdfBytes = bytes.slice(0);
     doc.pdfData = bytes.slice(0);
@@ -1812,7 +1986,21 @@ export class DoclyApp {
       try {
         const loadedPdf = await this.pdfViewer.loadDocument(bytes.slice(0), password);
         if (!loadedPdf) return null;
-        this.toasts.show(`Loaded ${name}`, 'success');
+        await this.readingLibrary.opened(doc);
+        let signed = false;
+        if (!doc.sourceEncrypted) {
+          try {
+            const original = await window.PDFLib.PDFDocument.load(doc.pdfBytes, { updateMetadata: false });
+            signed = hasDigitalSignature(original);
+          } catch (error) {
+            console.warn('Could not check PDF signatures:', error.message);
+          }
+        }
+        if (signed) {
+          this.toasts.show('This PDF contains digital signatures. Saving edits will invalidate them.', 'warning', 8500);
+        } else {
+          this.toasts.show(`Loaded ${name}`, 'success');
+        }
 
         // Non-blocking background index for RAG chat & citations
         setTimeout(async () => {
@@ -1837,11 +2025,6 @@ export class DoclyApp {
         return null;
       }
     } else {
-      const text = new TextDecoder().decode(bytes);
-      const docxBody = document.getElementById('active-document-body') || document.getElementById('docx-page-body');
-      if (docxBody) {
-        docxBody.innerHTML = `<h1>${escapeHtml(name)}</h1><p>${escapeHtml(text).replace(/\n/g, '<br>')}</p>`;
-      }
       this.toasts.show(`Loaded document ${name}`, 'success');
     }
     if (filePath) this.hub.recordRecent(doc);
@@ -1853,11 +2036,10 @@ export class DoclyApp {
     try {
       const native = await window.electronAPI?.openDroppedFile?.(file);
       if (native) {
-        await this.openFileFromBytes(native.fileName, new Uint8Array(native.bytes), null, native.filePath);
-        return;
+        return await this.openFileFromBytes(native.fileName, new Uint8Array(native.bytes), null, native.filePath);
       }
       if (typeof file.arrayBuffer !== 'function') throw new Error('Unable to read selected file content');
-      await this.openFileFromBytes(file.name, new Uint8Array(await file.arrayBuffer()));
+      return await this.openFileFromBytes(file.name, new Uint8Array(await file.arrayBuffer()));
     } catch (err) {
       console.error('Error reading disk file:', err);
       this.toasts.show(`Failed to open file: ${err.message}`, 'error');

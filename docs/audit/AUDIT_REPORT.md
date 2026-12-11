@@ -253,3 +253,24 @@ The isolated Electron soak completed 358 cycles over 30 minutes. Each cycle open
 ## Unverified checks
 
 Native Explorer drops, an older-version upgrade, a clean Windows account, file associations, mixed-DPI monitors, full screen-reader coverage, component contrast, disk-full and network drives are still unverified. The production-boundary review used source evidence and ordinary document probes. Active security payloads and exploit reproductions were excluded. Live prompt-injection model behavior remains unverified.
+
+## Overnight follow-up on overnight/2026-11-26
+
+Phase A observations above describe the historical audit target. Phase B addressed the critical native filesystem IPC boundary and upgraded PDF.js. The overnight verification reran the native picker and grants test, patched PDF.js checks, renderer path policy, and ordinary literal-text cases. The full list of overnight fixes and before/after evidence is in [Overnight progress](../overnight/PROGRESS.md).
+
+- Native Windows save now retains a previous-version backup and writes the new content atomically. The locked, read-only and long Unicode path fixture preserved originals on rejected saves and successfully wrote a path longer than 260 characters.
+- A test killed Electron after a real journal update, relaunched with the same isolated profile, and restored a PDF text edit. An independent AcroForm fixture confirmed that an unsaved field value was journaled and restored into the interactive control.
+- Unedited native PDF Save preserves source bytes. Signed PDFs warn on opening, and a rewrite requires confirmation. Encrypted source bytes remain encrypted and export is blocked.
+- The independent 200-page generated fixture measured 211 ms to the first canvas and a 16.8 ms p95 frame interval. It retained four canvases at the end of the page-jump workload and zero after tab close. Peak sampled working sets were 221,864 KiB renderer and 379,220 KiB GPU.
+- Chromium reported nine named buttons and zero unnamed buttons in its hub accessibility tree. The 12 Tab inputs sampled 11 distinct positions. Full assistive technology and display scaling checks remain open.
+- Native Office round trips, disk-full verification, complete recovery of unsaved objects, signing and clean Windows verification remain open. See the [format support matrix](../support-matrix.md) and [morning report](../overnight/MORNING_REPORT.md).
+
+Release checks at application revision ae725fd passed 53/53 three times, with green lint and an unsigned unpacked Windows build. Two 30-minute soak runs completed 387 and 388 cycles, with zero canvases remaining after tab close in every sample. The final generated 200-page probe recorded 199 ms to the first canvas and a 16.7 ms p95 frame interval. See the linked morning report for scope and remaining release gaps.
+
+## Native Office continuation on overnight/2026-11-26
+
+Native Open now validates standard DOCX, XLSX and PPTX packages and shows read-only previews. Native Save copies the original package without rewriting it. The Electron regression opens compressed fixtures through the picker, verifies the preview and format-specific save dialog, compares the saved bytes, reopens the copy and restores it from the journal. Imported Office editing and external application interoperability remain outside this check. See the [support matrix](../support-matrix.md).
+
+The continuation also verifies an injected ENOSPC during replacement, makes recovery-journal write failures visible, and restores PDF ink strokes and editable sticky notes. P2 began by disabling unsupported export controls in native Office previews. The [progress log](../overnight/PROGRESS.md) records the individual red and green runs.
+
+The latest overnight continuation verified byte-exact copies in Microsoft Word, Excel, and PowerPoint, and restored placed signature images and PDF shape geometry from the recovery journal. The P2 command audit added quick-access registry bindings and repaired the signature rotation handle. The subsequent 128 MiB disposable VHD verification closed the remaining full-volume case. At 147,456 bytes free the backup failed. At 5,390,336 bytes free the backup committed before replacement failed. In both cases the original remained byte-identical, and a retry passed after freeing space. The VHD was detached and removed. See the [progress log](../overnight/PROGRESS.md).

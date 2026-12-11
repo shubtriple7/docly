@@ -28,6 +28,30 @@ export class SpreadsheetGrid {
     this.render();
   }
 
+  getState(editingCell) {
+    const cells = Object.fromEntries(
+      Object.entries(this.data).map(([coord, cell]) => [coord, cell.raw])
+    );
+    if (editingCell) cells[editingCell.dataset.coord] = editingCell.textContent;
+    return { rows: this.rows, cols: this.cols, cells };
+  }
+
+  loadState(state) {
+    this.rows = Number.isInteger(state?.rows) && state.rows >= 1 && state.rows <= 1000 ? state.rows : 40;
+    this.cols = Number.isInteger(state?.cols) && state.cols >= 1 && state.cols <= 26 ? state.cols : 16;
+    this.data = Object.create(null);
+    for (const [coord, raw] of Object.entries(state?.cells || {})) {
+      if (!/^[A-Z][1-9]\d{0,3}$/.test(coord) || !['number', 'string'].includes(typeof raw)) continue;
+      if (coord.charCodeAt(0) - 65 >= this.cols || Number(coord.slice(1)) > this.rows) continue;
+      this.data[coord] = { raw, value: raw };
+    }
+    this.selectedCell = 'A1';
+    this.selectionRange = { start: 'A1', end: 'A1' };
+    this.filters = {};
+    this.render();
+    this.recomputeAllFormulas();
+  }
+
   render() {
     this.container.innerHTML = `
       <div class="sheet-formula-bar" style="display: flex; align-items: center; gap: 8px; padding: 6px 12px; background: #f8f9fa; border-bottom: 1px solid #d9dbe0;">
@@ -90,8 +114,13 @@ export class SpreadsheetGrid {
         this.selectCell(cell.dataset.coord);
       });
 
+      cell.addEventListener('input', () => this.onChange?.(cell));
+
       cell.addEventListener('blur', () => {
-        this.setCellValue(cell.dataset.coord, cell.textContent);
+        const coord = cell.dataset.coord;
+        if (cell.textContent !== String(this.data[coord]?.value ?? '')) {
+          this.setCellValue(coord, cell.textContent);
+        }
       });
 
       cell.addEventListener('keydown', (e) => {
@@ -205,6 +234,7 @@ export class SpreadsheetGrid {
 
     // Re-evaluate dependent formula cells across the sheet
     this.recomputeAllFormulas();
+    this.onChange?.();
     return computed;
   }
 
@@ -354,7 +384,7 @@ export class SpreadsheetGrid {
       return col >= left && col <= right && row >= top && row <= bottom;
     }).map((key) => this.resolveFormulaCell(key)).filter((value) => value !== '' && value != null);
   }
-  // ── Clipboard Operations ────────────────────────────────────────────────
+  // â”€â”€ Clipboard Operations â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   copySelection() {
     const raw = (this.data[this.selectedCell] && this.data[this.selectedCell].raw) || '';
     const value = (this.data[this.selectedCell] && this.data[this.selectedCell].value) || '';
@@ -387,7 +417,7 @@ export class SpreadsheetGrid {
     this.selectCell(nextCoord);
   }
 
-  // ── Row & Column Management ─────────────────────────────────────────────
+  // â”€â”€ Row & Column Management â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   insertRow(atRow = null) {
     const rIdx = atRow !== null ? atRow : parseInt(this.selectedCell.slice(1), 10);
     const newData = {};
@@ -404,6 +434,7 @@ export class SpreadsheetGrid {
     this.data = newData;
     this.rows += 1;
     this.render();
+    this.onChange?.();
   }
 
   deleteRow(atRow = null) {
@@ -424,6 +455,7 @@ export class SpreadsheetGrid {
     this.data = newData;
     this.rows = Math.max(1, this.rows - 1);
     this.render();
+    this.onChange?.();
   }
 
   insertColumn(atCol = null) {
@@ -443,6 +475,7 @@ export class SpreadsheetGrid {
     this.data = newData;
     this.cols += 1;
     this.render();
+    this.onChange?.();
   }
 
   deleteColumn(atCol = null) {
@@ -464,9 +497,10 @@ export class SpreadsheetGrid {
     this.data = newData;
     this.cols = Math.max(1, this.cols - 1);
     this.render();
+    this.onChange?.();
   }
 
-  // ── Sorting ─────────────────────────────────────────────────────────────
+  // â”€â”€ Sorting â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   sortActiveColumn(direction = 'asc') {
     const colChar = this.selectedCell.charAt(0);
     const rowsData = [];
@@ -513,9 +547,10 @@ export class SpreadsheetGrid {
     });
     this.data = newData;
     this.render();
+    this.onChange?.();
   }
 
-  // ── Chart Generator Modal ───────────────────────────────────────────────
+  // â”€â”€ Chart Generator Modal â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   openChartModal() {
     let modal = document.getElementById('sheet-chart-modal');
     if (!modal) {
@@ -679,7 +714,7 @@ export class SpreadsheetGrid {
     `;
   }
 
-  // ── CSV Import & Export ──────────────────────────────────────────────────
+  // â”€â”€ CSV Import & Export â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   toCSV() {
     const rows = [];
     for (let r = 1; r <= this.rows; r++) {
@@ -708,5 +743,6 @@ export class SpreadsheetGrid {
       });
     });
     this.render();
+    this.onChange?.();
   }
 }

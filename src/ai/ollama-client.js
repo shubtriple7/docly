@@ -26,6 +26,7 @@ async function* jsonLines(body) {
 
 export class OllamaClient {
   constructor(baseUrl = 'http://127.0.0.1:11434') {
+    this.cpuModels = new Set();
     this.setBaseUrl(baseUrl);
     this.timeoutMs = 30000;
   }
@@ -38,6 +39,7 @@ export class OllamaClient {
       throw new Error('Ollama must use an HTTP loopback endpoint');
     }
     this.baseUrl = endpoint.href.replace(/\/+$/, '');
+    this.cpuModels.clear();
   }
 
   async request(endpoint, body, signal, timeout = this.timeoutMs) {
@@ -51,7 +53,12 @@ export class OllamaClient {
       options.headers = { 'Content-Type': 'application/json' };
       options.body = JSON.stringify(body);
     }
-    const response = await fetch(this.baseUrl + endpoint, options);
+    let url = this.baseUrl + endpoint;
+    if (globalThis.location?.protocol === 'file:' && globalThis.electronAPI) {
+      const local = new URL(this.baseUrl);
+      url = 'docly-ollama://' + local.hostname + endpoint + '?port=' + (local.port || '80');
+    }
+    const response = await fetch(url, options);
     if (!response.ok) throw new Error('Ollama ' + endpoint + ' returned HTTP ' + response.status);
     return response;
   }
@@ -82,17 +89,34 @@ export class OllamaClient {
   }
 
   async output(endpoint, body, signal, onChunk, getText) {
-    const response = await this.request(endpoint, body, signal);
-    if (!body.stream || !response.body) return getText(await response.json()) || '';
-    let content = '';
-    for await (const record of jsonLines(response.body)) {
-      const delta = getText(record);
-      if (delta) {
-        content += delta;
-        onChunk?.(delta, content);
+    let started = false;
+    const read = async (payload, timeout) => {
+      const response = await this.request(endpoint, payload, signal, timeout);
+      if (!payload.stream || !response.body) return getText(await response.json()) || '';
+      let content = '';
+      for await (const record of jsonLines(response.body)) {
+        const delta = getText(record);
+        if (delta) {
+          started = true;
+          content += delta;
+          onChunk?.(delta, content);
+        }
       }
+      return content;
+    };
+    const cpuPayload = { ...body, options: { ...body.options, num_gpu: 0 } };
+    const cpuTimeout = Math.max(45000, this.timeoutMs);
+    if (this.cpuModels.has(body.model) && body.options?.num_gpu === undefined) {
+      return read(cpuPayload, cpuTimeout);
     }
-    return content;
+    try {
+      return await read(body, this.timeoutMs);
+    } catch (error) {
+      if (error.name !== 'TimeoutError' || started || signal?.aborted || body.options?.num_gpu !== undefined) throw error;
+      const result = await read(cpuPayload, cpuTimeout);
+      if (result) this.cpuModels.add(body.model);
+      return result;
+    }
   }
 
   chat({ model, messages = [], stream = false, options = {}, signal = null, onChunk = null }) {

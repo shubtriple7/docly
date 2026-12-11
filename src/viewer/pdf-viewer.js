@@ -19,6 +19,9 @@ export class PdfViewer {
     this.renderedPages = new Set();
     this.renderingPages = new Set();
     this.renderTasks = new Map();
+    this.documentTasks = new Map();
+    this.activePdfId = null;
+    this.renderEpoch = 0;
     this.pageWrappers = new Map();
     this.pageViewports = new Map();
     this.visiblePages = new Set([1]);
@@ -109,11 +112,15 @@ export class PdfViewer {
     this.eventBus.emit('pdf:rendered');
   }
 
+  cancelScheduledZoom() {
+    clearTimeout(this.zoomDebounceTimer);
+    this.zoomDebounceTimer = null;
+    this.resolveScheduledZoom?.();
+    this.resolveScheduledZoom = null;
+  }
+
   async renderZoomImmediate(zoomLevel) {
-    if (this.zoomDebounceTimer) {
-      clearTimeout(this.zoomDebounceTimer);
-      this.zoomDebounceTimer = null;
-    }
+    this.cancelScheduledZoom();
     if (zoomLevel && this.store) {
       this.store.setState({ zoomLevel });
     }
@@ -167,11 +174,17 @@ export class PdfViewer {
     });
 
     // Debounce sharp re-rendering by 100ms
-    if (this.zoomDebounceTimer) clearTimeout(this.zoomDebounceTimer);
+    this.cancelScheduledZoom();
     return new Promise((resolve) => {
+      this.resolveScheduledZoom = resolve;
       this.zoomDebounceTimer = setTimeout(async () => {
-        await this.renderZoomImmediate(zoomLevel);
-        resolve();
+        this.zoomDebounceTimer = null;
+        this.resolveScheduledZoom = null;
+        try {
+          await this.renderZoomImmediate(zoomLevel);
+        } finally {
+          resolve();
+        }
       }, 100);
     });
   }
@@ -299,35 +312,67 @@ export class PdfViewer {
     }
   }
 
-  async loadDocument(dataOrBytes, password = null) {
-    if (!window.pdfjsLib) {
-      throw new Error('PDF.js library is not loaded');
-    }
-
+  resetDocumentView(documentId) {
+    this.activePdfId = documentId;
+    this.cancelScheduledZoom();
+    this.renderId = (this.renderId || 0) + 1;
+    const epoch = ++this.renderEpoch;
+    this.renderTasks.forEach((task) => task.cancel());
+    this.renderTasks.clear();
+    this.observer?.disconnect();
+    this.observer?.takeRecords();
+    this.pdfDoc = null;
     this.renderedPages.clear();
     this.renderingPages.clear();
     this.pageWrappers.clear();
     this.pageViewports.clear();
     this.visiblePages.clear();
-    this.visiblePages.add(1);
 
     if (this.container) {
       this.container.innerHTML = '';
     }
+    document.getElementById('editor-stage')?.scrollTo(0, 0);
     this.thumbnailDrawer.clear();
     if (this.formEngine) {
       this.formEngine.clear();
     }
 
+    return epoch;
+  }
+
+  async closeDocument(documentId) {
+    const task = this.documentTasks.get(documentId);
+    this.documentTasks.delete(documentId);
+    if (this.activePdfId === documentId) this.resetDocumentView(null);
+    if (task) await task.destroy().catch(() => {});
+  }
+
+  async showDocument(documentId) {
+    const task = this.documentTasks.get(documentId);
+    if (!task || this.activePdfId === documentId) return;
+    const epoch = this.resetDocumentView(documentId);
+    try {
+      const pdf = await task.promise;
+      if (epoch === this.renderEpoch) await this.renderDocument(pdf, epoch);
+    } catch (error) {
+      if (!task.destroyed) console.warn('Could not render the selected PDF:', error.message);
+    }
+  }
+
+  async loadDocument(dataOrBytes, password = null) {
+    if (!window.pdfjsLib) {
+      throw new Error('PDF.js library is not loaded');
+    }
+
+    const sourceDocument = this.store.getState().documents.find((doc) => doc.id === this.store.getState().activeDocId);
+    const documentId = sourceDocument?.id ?? null;
+    const epoch = this.resetDocumentView(documentId);
     let bytesToLoad = dataOrBytes;
     if (password) {
       try {
         const decrypted = decryptPdf(dataOrBytes, password);
-        bytesToLoad = decrypted.slice(0);
-        const activeDoc = this.store.getState().documents.find((d) => d.id === this.store.getState().activeDocId);
-        if (activeDoc) {
-          activeDoc.pdfBytes = decrypted.slice(0);
-        }
+        bytesToLoad = decrypted;
+        if (sourceDocument && decrypted !== dataOrBytes) sourceDocument.sourceEncrypted = true;
       } catch (decErr) {
         if (decErr.name === 'PasswordException' || decErr.message?.includes('password')) {
           this.showPasswordDialog(null, 2, dataOrBytes);
@@ -338,39 +383,58 @@ export class PdfViewer {
 
     const loadingTask = window.pdfjsLib.getDocument({
       data: bytesToLoad.slice(0),
-      password: password || undefined,
-      cMapUrl: './vendor/cmaps/',
-      cMapPacked: true
+      password: password || undefined
     });
 
+    const previousTask = this.documentTasks.get(documentId);
+    if (previousTask) previousTask.destroy().catch(() => {});
+    if (documentId != null) this.documentTasks.set(documentId, loadingTask);
     loadingTask.onPassword = (updatePassword, reason) => {
+      if (loadingTask.destroyed || epoch !== this.renderEpoch) return;
+      if (sourceDocument) sourceDocument.sourceEncrypted = true;
       this.showPasswordDialog(updatePassword, reason, dataOrBytes);
     };
 
+    let loadedPdf;
     try {
-      this.pdfDoc = await loadingTask.promise;
+      loadedPdf = await loadingTask.promise;
     } catch (loadErr) {
-      if (loadErr && (loadErr.name === 'PasswordException' || loadErr.message?.includes('password'))) {
+      if (loadingTask.destroyed) return null;
+      if (documentId != null && this.documentTasks.get(documentId) === loadingTask) this.documentTasks.delete(documentId);
+      await loadingTask.destroy().catch(() => {});
+      if (loadErr?.name === 'PasswordException' || loadErr?.message?.includes('password')) return null;
+      if (epoch !== this.renderEpoch || sourceDocument?.sourceEncrypted) throw loadErr;
+      loadedPdf = await this.attemptCorruptPdfRecovery(dataOrBytes, sourceDocument);
+      if (!loadedPdf) throw loadErr;
+      if (sourceDocument && !this.store.getState().documents.includes(sourceDocument)) {
+        await loadedPdf.destroy();
         return null;
       }
-      const recoveredDoc = await this.attemptCorruptPdfRecovery(dataOrBytes);
-      if (recoveredDoc) return recoveredDoc;
-      throw loadErr;
+      if (documentId != null) this.documentTasks.set(documentId, loadedPdf.loadingTask);
     }
+    if (epoch === this.renderEpoch) await this.renderDocument(loadedPdf, epoch);
+    return loadedPdf;
+  }
+
+  async renderDocument(loadedPdf, epoch) {
+    this.pdfDoc = loadedPdf;
+    this.visiblePages.add(1);
     const numPages = this.pdfDoc.numPages;
     this.thumbnailDrawer.setTotalPages(numPages);
 
     const cssScale = this.getEffectiveScale();
-    const page1 = await this.pdfDoc.getPage(1);
+    const page1 = await loadedPdf.getPage(1);
+    if (epoch !== this.renderEpoch) return loadedPdf;
     const vp1 = page1.getViewport({ scale: cssScale });
     const cssW = Math.round(vp1.width);
     const cssH = Math.round(vp1.height);
 
     for (let p = 1; p <= numPages; p++) {
       const pageWrap = document.createElement('div');
-      pageWrap.className = 'a4-page-sheet pdf-page-sheet';
+      pageWrap.className = 'a4-page-sheet pdf-page-sheet pdf-page-wrapper';
       pageWrap.id = `pdf-page-${p}`;
       pageWrap.dataset.pageNum = String(p);
+      pageWrap.dataset.pageNumber = String(p);
       pageWrap.style.width = `${cssW}px`;
       pageWrap.style.minHeight = `${cssH}px`;
       pageWrap.style.padding = '0';
@@ -393,10 +457,11 @@ export class PdfViewer {
 
     // Fast-render Page 1 immediately
     await this.renderPageOnDemand(1, page1);
+    if (epoch !== this.renderEpoch) return;
     this.thumbnailDrawer.renderThumbnail(page1, 1);
     this.queueBackgroundThumbnails();
 
-    return this.pdfDoc;
+    return loadedPdf;
   }
 
   showPasswordDialog(updatePasswordCallback, reason, dataOrBytes) {
@@ -473,22 +538,16 @@ export class PdfViewer {
     input.focus();
   }
 
-  async attemptCorruptPdfRecovery(dataOrBytes) {
+  async attemptCorruptPdfRecovery(dataOrBytes, sourceDocument) {
     try {
       const recoveryResult = repairCorruptedPdf(dataOrBytes);
       if (recoveryResult && recoveryResult.repairedBytes) {
         console.log(`[PdfViewer] Repaired corrupt PDF: salvaged ${recoveryResult.salvagedPages} pages, ${recoveryResult.recoveredObjects} objects.`);
-        const activeDoc = this.store.getState().documents.find((d) => d.id === this.store.getState().activeDocId);
-        if (activeDoc) {
-          activeDoc.pdfBytes = recoveryResult.repairedBytes;
-        }
+        if (sourceDocument) sourceDocument.pdfBytes = recoveryResult.repairedBytes.slice(0);
         const recoveredPdfDoc = await window.pdfjsLib.getDocument({
-          data: recoveryResult.repairedBytes,
-          cMapUrl: './vendor/cmaps/',
-          cMapPacked: true
+          data: recoveryResult.repairedBytes
         }).promise;
 
-        this.pdfDoc = recoveredPdfDoc;
         const toastEl = document.querySelector('.toast-container');
         if (toastEl) {
           const t = document.createElement('div');
@@ -511,12 +570,9 @@ export class PdfViewer {
 
       console.log('PDF successfully sanitized and repaired via pdf-lib!');
       const recoveredPdfDoc = await window.pdfjsLib.getDocument({
-        data: repairedBytes,
-        cMapUrl: './vendor/cmaps/',
-        cMapPacked: true
+        data: repairedBytes
       }).promise;
 
-      this.pdfDoc = recoveredPdfDoc;
       const toastEl = document.querySelector('.toast-container');
       if (toastEl) {
         const t = document.createElement('div');
@@ -533,13 +589,15 @@ export class PdfViewer {
   }
 
   async renderPageOnDemand(pageNum, existingPage = null) {
-    if (this.renderedPages.has(pageNum) || this.renderingPages.has(pageNum)) {
+    if (!this.pdfDoc || this.renderedPages.has(pageNum) || this.renderingPages.has(pageNum)) {
       return;
     }
+    const epoch = this.renderEpoch;
     this.renderingPages.add(pageNum);
 
     try {
       const page = existingPage || (await this.pdfDoc.getPage(pageNum));
+      if (epoch !== this.renderEpoch) return;
       const cssScale = this.getEffectiveScale();
       const viewport = page.getViewport({ scale: cssScale });
       this.pageViewports.set(pageNum, viewport);
@@ -617,8 +675,9 @@ export class PdfViewer {
         }
         throw renderErr;
       } finally {
-        this.renderTasks.delete(pageNum);
+        if (this.renderTasks.get(pageNum) === renderTask) this.renderTasks.delete(pageNum);
       }
+      if (epoch !== this.renderEpoch) return;
 
       // Swap out old canvas without flicker
       const oldCanvas = pageWrap.querySelector('canvas');
@@ -647,6 +706,7 @@ export class PdfViewer {
       overlay.style.height = `${cssHeight}px`;
 
       const textContent = await page.getTextContent();
+      if (epoch !== this.renderEpoch) return;
       if (this.textEngine) {
         this.textEngine.buildTextOverlay(
           pageWrap,
@@ -662,41 +722,53 @@ export class PdfViewer {
       // 2. Scan and render interactive AcroForm fields
       if (this.formEngine) {
         const fields = await this.formEngine.scanPageAnnotations(page, pageNum, viewport);
+        if (epoch !== this.renderEpoch) return;
         if (fields && fields.length > 0) {
           this.formEngine.renderFormFieldsOnPage(pageWrap, fields, pageNum);
         }
       }
 
-      // 3. Check for scanned document (page 1 has no text items)
-      if (pageNum === 1 && (!textContent || !textContent.items || textContent.items.length === 0)) {
-        if (this.ocrEngine) {
+      // Empty pages and vector drawings do not need OCR.
+      if (this.ocrEngine && pageNum === 1 && !textContent?.items.some((item) => item.str?.trim())) {
+        const { fnArray } = await page.getOperatorList();
+        if (epoch !== this.renderEpoch) return;
+        const ops = window.pdfjsLib.OPS;
+        const imageOps = [ops.paintImageXObject, ops.paintImageXObjectRepeat, ops.paintInlineImageXObject,
+          ops.paintInlineImageXObjectGroup, ops.paintImageMaskXObject, ops.paintImageMaskXObjectGroup,
+          ops.paintImageMaskXObjectRepeat];
+        if (this.store.getState().activeDocId === this.activePdfId && fnArray.some((op) => imageOps.includes(op))) {
           this.ocrEngine.showOcrPromptBanner(this.pdfDoc);
         }
       }
 
       this.renderedPages.add(pageNum);
+      this.eventBus.emit('page:rendered', { pageNum, pageWrapper: pageWrap, scale: cssScale });
     } catch (err) {
       if (err && (err.name === 'RenderingCancelledException' || err.message?.includes('cancel'))) {
         return;
       }
       console.error(`Error rendering PDF page ${pageNum}:`, err);
     } finally {
-      this.renderingPages.delete(pageNum);
+      if (epoch === this.renderEpoch) this.renderingPages.delete(pageNum);
     }
   }
 
   queueBackgroundThumbnails() {
     let current = 2;
-    const numPages = this.pdfDoc ? this.pdfDoc.numPages : 0;
+    const pdf = this.pdfDoc;
+    const epoch = this.renderEpoch;
+    const numPages = pdf?.numPages || 0;
 
     const renderNext = async () => {
-      if (current > numPages) return;
+      if (epoch !== this.renderEpoch || current > numPages) return;
       try {
-        const page = await this.pdfDoc.getPage(current);
+        const page = await pdf.getPage(current);
+        if (epoch !== this.renderEpoch) return;
         await this.thumbnailDrawer.renderThumbnail(page, current);
       } catch (err) {
         console.warn(`Idle thumbnail error for p${current}:`, err);
       }
+      if (epoch !== this.renderEpoch) return;
       current++;
       if (typeof window.requestIdleCallback === 'function') {
         window.requestIdleCallback(renderNext, { timeout: 1000 });
@@ -733,6 +805,9 @@ export class PdfViewer {
   }
 
   destroy() {
+    for (const documentId of this.documentTasks.keys()) this.closeDocument(documentId);
+    this.cancelScheduledZoom();
+    this.renderEpoch++;
     if (this.observer) {
       this.observer.disconnect();
     }

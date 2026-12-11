@@ -58,9 +58,15 @@ export class PdfPageManager {
   getCurrentPageNum() {
     const activePage =
       document.querySelector('.pdf-page-wrapper.active') ||
-      document.querySelector('.pdf-page-sheet.active') ||
-      document.querySelector('#pdf-page-1');
-    return activePage ? parseInt(activePage.dataset.pageNum || '1', 10) : 1;
+      document.querySelector('.pdf-page-sheet.active');
+    if (activePage) {
+      return parseInt(activePage.dataset.pageNum || '1', 10);
+    }
+    if (this.pdfViewer && this.pdfViewer.visiblePages && this.pdfViewer.visiblePages.size > 0) {
+      return Math.min(...Array.from(this.pdfViewer.visiblePages));
+    }
+    const first = document.querySelector('#pdf-page-1');
+    return first ? parseInt(first.dataset.pageNum || '1', 10) : 1;
   }
 
   /**

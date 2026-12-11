@@ -16,6 +16,10 @@ export class ZoomController {
 
   init() {
     this.bindWheelZoom();
+    const slider = document.getElementById('zoom-range-slider');
+    slider?.addEventListener('input', () => this.setZoom(slider.valueAsNumber));
+    document.getElementById('status-zoom-out')?.addEventListener('click', () => this.zoomOut());
+    document.getElementById('status-zoom-in')?.addEventListener('click', () => this.zoomIn());
   }
 
   bindWheelZoom() {
@@ -145,12 +149,12 @@ export class ZoomController {
   }
 
   updateUIControls(level) {
-    const zoomLabel = document.getElementById('zoom-percentage-label');
+    const zoomLabel = document.getElementById('status-zoom-val');
     if (zoomLabel) {
       zoomLabel.textContent = `${level}%`;
     }
 
-    const zoomSlider = document.getElementById('status-zoom-slider');
+    const zoomSlider = document.getElementById('zoom-range-slider');
     if (zoomSlider) {
       zoomSlider.value = String(level);
     }

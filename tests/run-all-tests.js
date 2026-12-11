@@ -1,10 +1,10 @@
+const { fixtureBytes } = require('./pdf-fixtures');
 /**
  * Docly Comprehensive Automated Test Suite (Playwright + Electron)
  * Verifies all 12 core features, state store, undo/redo, and visual regression harness.
  */
 
 const { app, BrowserWindow } = require('electron');
-const fs = require('fs');
 const { VisualRegressionHarness } = require('./visual-regression');
 
 app.whenReady().then(async () => {
@@ -27,7 +27,7 @@ app.whenReady().then(async () => {
     console.log(`${mark}: ${name} ${details ? `(${details})` : ''}`);
   }
 
-  win.loadURL('http://localhost:3000');
+  win.loadURL(process.env.DOCLY_TEST_ORIGIN || 'http://127.0.0.1:3000');
 
   win.webContents.on('did-finish-load', async () => {
     try {
@@ -142,9 +142,8 @@ app.whenReady().then(async () => {
       report('Visual Regression: Workspace Screen', editorDiff.passed, editorDiff.message);
 
       // Test 7: Load 17-Page Dark Mode PDF (Performance & Lazy Render)
-      const pdfPath =
-        'C:/Users/gamin/Downloads/Computer_Networks_5Marks_SimpleEnglish_DarkMode.pdf';
-      const pdfBytes = Array.from(fs.readFileSync(pdfPath));
+
+      const pdfBytes = Array.from(await fixtureBytes('dark'));
 
       const startTime = Date.now();
       const pdfLoad = await win.webContents.executeJavaScript(`

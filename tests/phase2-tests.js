@@ -10,8 +10,6 @@
 
 const { app, BrowserWindow } = require('electron');
 const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
-const fs = require('fs');
-const path = require('path');
 
 app.whenReady().then(async () => {
   const win = new BrowserWindow({
@@ -24,7 +22,7 @@ app.whenReady().then(async () => {
     }
   });
 
-  win.webContents.on('console-message', (e, lvl, msg) => {
+  win.webContents.on('console-message', (_e, _lvl, _msg) => {
     // console.log('[Renderer]', msg);
   });
 
@@ -35,7 +33,7 @@ app.whenReady().then(async () => {
     console.log(`${mark}: ${name} ${details ? `(${details})` : ''}`);
   }
 
-  await win.loadURL('http://localhost:3000');
+  await win.loadURL(process.env.DOCLY_TEST_ORIGIN || 'http://127.0.0.1:3000');
 
   try {
     console.log('\n======================================================');
@@ -173,7 +171,8 @@ app.whenReady().then(async () => {
         const exportedBytes = await window.docly.exporter.exportDocument(
           activeDoc.pdfBytes,
           activeDoc.edits || {},
-          'filled_form_export.pdf'
+          'filled_form_export.pdf',
+          { flattenForms: true }
         );
 
         return {

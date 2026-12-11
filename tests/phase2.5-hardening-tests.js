@@ -15,7 +15,6 @@ const { app, BrowserWindow } = require('electron');
 const { PDFDocument, StandardFonts, rgb } = require('pdf-lib');
 const fontkit = require('@pdf-lib/fontkit');
 const fs = require('fs');
-const path = require('path');
 const { createEncryptedPdf } = require('./test-create-encrypted');
 const { repairCorruptedPdf } = require('../src/pdf-editor/pdf-recovery');
 
@@ -37,7 +36,7 @@ app.whenReady().then(async () => {
     console.log(`${mark}: ${name} ${details ? `(${details})` : ''}`);
   }
 
-  await win.loadURL('http://localhost:3000');
+  await win.loadURL(process.env.DOCLY_TEST_ORIGIN || 'http://127.0.0.1:3000');
   await new Promise((r) => setTimeout(r, 1200));
 
   try {
@@ -52,6 +51,33 @@ app.whenReady().then(async () => {
       (async () => {
         const app = window.docly;
         const drawer = document.getElementById('editor-right-drawer');
+        const realFetch = window.fetch;
+        const provider = { installed: [], pulls: 0, chats: 0 };
+        const model = 'fixture-model';
+        window.fetch = async (input, options) => {
+          const endpoint = new URL(input).pathname;
+          if (endpoint === '/api/tags') {
+            return Response.json({ models: provider.installed.map((name) => ({ name })) });
+          }
+          if (endpoint === '/api/pull') {
+            const body = JSON.parse(options.body);
+            if (body.name !== model) throw new Error('Unexpected model in pull request');
+            provider.pulls++;
+            provider.installed.push(model);
+            return new Response(JSON.stringify({ status: 'success', completed: 1, total: 1 }));
+          }
+          if (endpoint === '/api/chat') {
+            const body = JSON.parse(options.body);
+            if (body.model !== model || !body.stream) throw new Error('Unexpected chat request');
+            provider.chats++;
+            return new Response(
+              JSON.stringify({ message: { content: 'Transport ' } }) + '\\n' +
+              JSON.stringify({ message: { content: 'summary [p. 1]' } })
+            );
+          }
+          return realFetch(input, options);
+        };
+
         
         // 1. Titlebar AI Assistant button opens drawer
         app.toggleAiDrawer(false);
@@ -65,16 +91,22 @@ app.whenReady().then(async () => {
         if (aiRibbonTab) aiRibbonTab.click();
         const openedByRibbon = !drawer.classList.contains('hidden');
 
-        // 3. Status chip & Model dropdown
         const statusChip = document.getElementById('ollama-status-chip');
         const statusText = document.getElementById('ollama-status-text');
         const modelSelect = document.getElementById('ollama-model-select');
+        await app.ai.refreshOnboardingStatus();
         const hasStatusChip = !!statusChip && !!statusText;
-        const hasModels = modelSelect && modelSelect.options.length >= 3;
-
-        // 4. Model Pull Flow
-        const pullRes = await app.ai.pullModel('deepseek-r1:8b');
-        const pullWorks = pullRes && pullRes.success;
+        const emptyList = modelSelect?.options.length === 1 &&
+          modelSelect.selectedOptions[0]?.disabled &&
+          modelSelect.selectedOptions[0]?.textContent === 'No models installed';
+        const updates = [];
+        const pullRes = await app.ai.pullModel(model, (progress) => updates.push(progress.status));
+        await app.ai.refreshOnboardingStatus();
+        const installedList = [...modelSelect.options].map((option) => option.value);
+        const hasModels = emptyList && installedList.length === provider.installed.length &&
+          installedList.every((name, index) => name === provider.installed[index]) &&
+          modelSelect.value === model;
+        const pullWorks = pullRes.success && provider.pulls === 1 && updates.includes('success');
 
         // 5. Streaming chat & Citations that jump to pages
         let streamedChunks = 0;
@@ -84,6 +116,9 @@ app.whenReady().then(async () => {
           streamedChunks++;
           finalStreamedText = full;
         });
+
+        window.fetch = realFetch;
+        const chatRequested = provider.chats === 1;
 
         // Test Stop button
         let stopWorks = false;
@@ -127,6 +162,7 @@ app.whenReady().then(async () => {
           hasModels,
           pullWorks,
           streamedChunks,
+          chatRequested,
           hasCitationLink,
           stopWorks,
           totalRegistered,
@@ -138,8 +174,8 @@ app.whenReady().then(async () => {
     `);
 
     report(
-      '1. AI/Ollama Verification & 100% Command Registry Audit (75/75 Audited, Zero Dead)',
-      aiAudit.openedByTitlebar && aiAudit.openedByRibbon && aiAudit.hasStatusChip && aiAudit.hasModels && aiAudit.pullWorks && aiAudit.streamedChunks > 0 && aiAudit.hasCitationLink && aiAudit.stopWorks && aiAudit.totalRegistered >= 75 && aiAudit.auditedCount === aiAudit.totalRegistered && aiAudit.deadCount === 0,
+      '1. Ollama drawer, model inventory, streaming and registered-command validation',
+      aiAudit.openedByTitlebar && aiAudit.openedByRibbon && aiAudit.hasStatusChip && aiAudit.hasModels && aiAudit.pullWorks && aiAudit.streamedChunks === 2 && aiAudit.chatRequested && aiAudit.hasCitationLink && aiAudit.stopWorks && aiAudit.totalRegistered >= 75 && aiAudit.auditedCount === aiAudit.totalRegistered && aiAudit.deadCount === 0,
       `registered=${aiAudit.totalRegistered}, audited=${aiAudit.auditedCount}, dead=${aiAudit.deadCount}, status="${aiAudit.statusMessage}", chunks=${aiAudit.streamedChunks}, pull=${aiAudit.pullWorks}, stop=${aiAudit.stopWorks}`
     );
 
@@ -152,65 +188,34 @@ app.whenReady().then(async () => {
       (async () => {
         const encBytes = new Uint8Array(${JSON.stringify(encryptedPdfBytes)});
 
-        // 1. Wrong Password Handling: clean error, no crash, retry allowed
-        window.docly.pdfViewer.showPasswordDialog(null, 2, encBytes);
-        const errModal = document.getElementById('pdf-password-modal');
-        const showsError = errModal && errModal.textContent.includes('Incorrect password');
-        if (errModal) errModal.remove();
+        const d = window.docly;
+        await d.openFileFromBytes('wrong-password.pdf', encBytes, 'wrong-password');
+        const errorModal = document.getElementById('pdf-password-modal');
+        const showsError = !!errorModal?.textContent.includes('Incorrect password');
+        errorModal?.remove();
+        const failedTab = d.getActiveDocument();
+        if (failedTab?.title === 'wrong-password.pdf') d.tabManager.closeDocument(failedTab.id);
 
-        // 2. Open with Correct Password: true decryption and page extraction
-        await window.docly.openFileFromBytes('encrypted_exam.pdf', encBytes, 'DoclySecretPassword');
-        await new Promise(r => setTimeout(r, 600));
-
-        const activeDoc = window.docly.store.getState().documents.find(d => d.id === window.docly.store.getState().activeDocId);
-        const pageCount = window.docly.pdfViewer.pdfDoc ? window.docly.pdfViewer.pdfDoc.numPages : 0;
-        
-        // 3. Edit text in the decrypted document
-        // Register an in-place text edit on page 1
-        if (!activeDoc.edits) activeDoc.edits = {};
-        if (!activeDoc.edits[1]) activeDoc.edits[1] = [];
-        activeDoc.edits[1].push({
-          lineIdx: 0,
-          originalText: 'Decrypted Secret Exam Content',
-          newText: 'Decrypted & Successfully Edited Content',
-          pdfX: 50,
-          pdfY: 700,
-          fontSize: 18,
-          fontFamily: 'Helvetica',
-          color: [0, 0, 0],
-          isUnderline: false,
-          charSpacing: 0,
-          wordSpacing: 0,
-          lineHeight: 18,
-          bbox: { x: 50, y: 700, width: 350, height: 22 }
-        });
-
-        // 4. Export the decrypted and edited document via PdfExporter
-        const { PDFDocument } = window.PDFLib;
-        const exportedBytes = await window.docly.exporter.exportPdf();
-
-        // 5. Reopen exported file in PDF.js WITHOUT password
-        const reopenedPdf = await window.pdfjsLib.getDocument({ data: exportedBytes }).promise;
-        const reopenedPageCount = reopenedPdf.numPages;
-        const reopenedPage1 = await reopenedPdf.getPage(1);
-        const textContent = await reopenedPage1.getTextContent();
-        const extractedText = textContent.items.map(i => i.str).join(' ');
-
-        return {
-          showsError,
-          pageCount,
-          exportedBytesLength: exportedBytes ? exportedBytes.length : 0,
-          reopenedPageCount,
-          extractedText,
-          hasEditedText: extractedText.includes('Decrypted & Successfully Edited Content')
-        };
+        const opened = await d.openFileFromBytes('encrypted_exam.pdf', encBytes, 'DoclySecretPassword');
+        const page = await d.pdfViewer.pdfDoc.getPage(1);
+        const text = (await page.getTextContent()).items.map((item) => item.str).join(' ');
+        let exportBlocked = false;
+        try {
+          await d.exporter.exportPdf(null, { download: false });
+        } catch (error) {
+          exportBlocked = error.message.includes('Encrypted PDFs');
+        }
+        const retained = await PDFLib.PDFDocument.load(opened.pdfBytes, { ignoreEncryption: true });
+        return { showsError, pages: d.pdfViewer.pdfDoc.numPages, text, exportBlocked, retainedEncryption: retained.isEncrypted };
       })()
     `);
 
     report(
-      '2. Encrypted PDF Decryption, Edit & Unencrypted Export (Zero Password on Reopen)',
-      encryptTest.showsError && encryptTest.pageCount === 1 && encryptTest.reopenedPageCount === 1 && encryptTest.hasEditedText,
-      `wrongPassError=${encryptTest.showsError}, pages=${encryptTest.pageCount}, reopenedPages=${encryptTest.reopenedPageCount}, exportedSize=${encryptTest.exportedBytesLength}B, text="${encryptTest.extractedText.slice(0, 40)}..."`
+      '2. Encrypted PDF wrong-password feedback, readable pages and explicit export block',
+      encryptTest.showsError && encryptTest.pages === 1 &&
+        encryptTest.text.includes('Decrypted Secret Exam Content') &&
+        encryptTest.exportBlocked && encryptTest.retainedEncryption,
+      `wrongPassword=${encryptTest.showsError}, pages=${encryptTest.pages}, exportBlocked=${encryptTest.exportBlocked}, retainedEncryption=${encryptTest.retainedEncryption}`
     );
 
     // -----------------------------------------------------------------
@@ -398,7 +403,7 @@ app.whenReady().then(async () => {
         }
 
         // Export with form.updateFieldAppearances(font) and form.flatten()
-        const exportedFormBytes = await window.docly.exporter.exportPdf();
+        const exportedFormBytes = await window.docly.exporter.exportPdf(null, { flattenForms: true, download: false });
 
         // Reopen in PDF.js and verify text extraction
         const reopenedForm = await window.pdfjsLib.getDocument({ data: exportedFormBytes }).promise;

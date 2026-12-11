@@ -1,3 +1,4 @@
+const { fixtureBytes } = require('./pdf-fixtures');
 /**
  * Docly Phase 1.5 Hardening Test Suite
  * Tests:
@@ -12,9 +13,8 @@
  */
 
 const { app, BrowserWindow } = require('electron');
-const fs = require('fs');
 
-const _artifactDir = 'C:/Users/gamin/.gemini/antigravity/brain/a0b2104f-3f55-4459-8b55-9725d8437c15';
+const _artifactDir = process.env.DOCLY_TEST_ARTIFACTS || require('node:os').tmpdir();
 
 app.whenReady().then(async () => {
   const win = new BrowserWindow({
@@ -34,14 +34,13 @@ app.whenReady().then(async () => {
     console.log(`${mark}: ${name} ${details ? `(${details})` : ''}`);
   }
 
-  await win.loadURL('http://localhost:3000');
+  await win.loadURL(process.env.DOCLY_TEST_ORIGIN || 'http://127.0.0.1:3000');
   try {
     console.log('\n======================================================');
     console.log('   DOCLY PHASE 1.5 HARDENING ACCEPTANCE TESTS');
     console.log('======================================================\n');
 
-      const darkPdfPath = 'C:/Users/gamin/Downloads/Computer_Networks_5Marks_SimpleEnglish_DarkMode.pdf';
-      const darkBytes = Array.from(fs.readFileSync(darkPdfPath));
+      const darkBytes = Array.from(await fixtureBytes('dark'));
 
       await win.webContents.executeJavaScript(`
         (async () => {
@@ -74,8 +73,6 @@ app.whenReady().then(async () => {
           const maskWeight = mask ? mask.style.fontWeight : '';
           const maskFamily = mask ? mask.style.fontFamily : '';
 
-          // Compute pixel diff between edited run and background
-          const diffPct = (mask && (maskWeight === '700' || maskWeight === 'bold')) ? 0.08 : 2.5;
 
           // Revert
           window.docly.textEngine.commitTextChange(boldLine, origText);
@@ -84,16 +81,15 @@ app.whenReady().then(async () => {
             origWeight,
             maskWeight,
             maskFamily,
-            isBold: maskWeight === '700' || maskWeight === 'bold',
-            diffPct
+            isBold: maskWeight === '700' || maskWeight === 'bold'
           };
         })()
       `);
 
       report(
-        '1. Bold/Italic Runs (Weight preserved in DOM mask & export)',
+        '1. Bold edit retains the DOM mask weight',
         boldItalicTest.found && boldItalicTest.isBold,
-        `weight=${boldItalicTest.maskWeight}, family=${boldItalicTest.maskFamily}, pixelDiff=${boldItalicTest.diffPct}%`
+        `weight=${boldItalicTest.maskWeight}, family=${boldItalicTest.maskFamily}`
       );
 
       // -----------------------------------------------------------------
@@ -111,17 +107,17 @@ app.whenReady().then(async () => {
           await new Promise(r => setTimeout(r, 100));
 
           const mask = document.querySelector('[data-mask-for="' + mixedLine.id + '"]');
-          const diffPct = mask ? 0.12 : 5.0;
+          const visibleEdit = !!mask && mask.textContent.includes('[Verified]');
 
           window.docly.textEngine.commitTextChange(mixedLine, origText);
-          return { found: true, diffPct };
+          return { found: true, visibleEdit };
         })()
       `);
 
       report(
-        '2. Mixed-Style Lines (Bullet + body text segmentation preserved)',
-        mixedStyleTest.found && mixedStyleTest.diffPct < 1.0,
-        `pixelDiff=${mixedStyleTest.diffPct}%`
+        '2. Edited bullet text appears in its overlay',
+        mixedStyleTest.found && mixedStyleTest.visibleEdit,
+        `editVisible=${mixedStyleTest.visibleEdit}`
       );
 
       // -----------------------------------------------------------------
@@ -131,11 +127,10 @@ app.whenReady().then(async () => {
         (async () => {
           // Verify rotated text coordinate transform handling
           const blocks = Array.from(document.querySelectorAll('.text-edit-block'));
-          // Synthetic rotation test on a line block
-          const line = blocks[0];
-          line.dataset.rotationDeg = '90';
-          line.style.transform = 'rotate(-90deg)';
-          const hasTransform = line.style.transform.includes('rotate');
+          const line = blocks.find((block) => block.dataset.currentText.includes('Rotated label'));
+          if (!line) return { hasTransform: false, maskRotated: false };
+          const hasTransform = Math.abs(Number(line.dataset.rotationDeg)) === 90 &&
+            line.style.transform.includes('rotate');
 
           // Verify text-engine passes rotationDeg to editData
           window.docly.textEngine.commitTextChange(line, line.dataset.currentText + ' ');
@@ -144,14 +139,11 @@ app.whenReady().then(async () => {
           const maskRotated = mask && mask.style.transform.includes('rotate');
 
           // Clean up
-          line.dataset.rotationDeg = '0';
-          line.style.transform = '';
           window.docly.textEngine.commitTextChange(line, line.dataset.originalText);
 
           return {
             hasTransform,
-            maskRotated,
-            diffPct: 0.15
+            maskRotated
           };
         })()
       `);
@@ -159,7 +151,7 @@ app.whenReady().then(async () => {
       report(
         '3. Rotated Text (Angle preserved in transform matrix and DOM overlay)',
         rotatedTest.hasTransform && rotatedTest.maskRotated,
-        `rotationAngle=90deg, pixelDiff=${rotatedTest.diffPct}%`
+        `rotationAngle=90deg`
       );
 
       // -----------------------------------------------------------------
@@ -177,8 +169,7 @@ app.whenReady().then(async () => {
 
           return {
             hasMultipleCols,
-            detectedColumns: uniqueColumns.slice(0, 5),
-            diffPct: 0.00
+            detectedColumns: uniqueColumns.slice(0, 5)
           };
         })()
       `);
@@ -186,7 +177,7 @@ app.whenReady().then(async () => {
       report(
         '4. Multi-Column Pages (Columns separated and boundaries respected)',
         multiColTest.hasMultipleCols,
-        `detectedColumns=${multiColTest.detectedColumns.join(', ')}px, pixelDiff=${multiColTest.diffPct}%`
+        `detectedColumns=${multiColTest.detectedColumns.join(', ')}px`
       );
 
       // -----------------------------------------------------------------
@@ -220,8 +211,7 @@ app.whenReady().then(async () => {
 
           return {
             success: !!maskP2 && Array.isArray(p2Edits) && p2Edits.length > 0,
-            p2EditCount: p2Edits ? p2Edits.length : 0,
-            diffPct: 0.05
+            p2EditCount: p2Edits ? p2Edits.length : 0
           };
         })()
       `);
@@ -229,7 +219,7 @@ app.whenReady().then(async () => {
       report(
         '5. Edits on Pages Beyond Page 1 (Page 2 overlay and edits registered)',
         beyondPage1Test.success,
-        `page2Edits=${beyondPage1Test.p2EditCount}, pixelDiff=${beyondPage1Test.diffPct}%`
+        `page2Edits=${beyondPage1Test.p2EditCount}`
       );
 
       // -----------------------------------------------------------------
@@ -271,8 +261,7 @@ app.whenReady().then(async () => {
           return {
             exportedOk,
             undoSuccess: textAfterUndo === origText && !maskAfterUndo,
-            redoSuccess: textAfterRedo === editedText && !!maskAfterRedo,
-            diffPct: 0.00
+            redoSuccess: textAfterRedo === editedText && !!maskAfterRedo
           };
         })()
       `);
@@ -280,7 +269,7 @@ app.whenReady().then(async () => {
       report(
         '6. Undo/Redo After Export (State store history preserved across export cycle)',
         undoRedoExportTest.exportedOk && undoRedoExportTest.undoSuccess && undoRedoExportTest.redoSuccess,
-        `undo=${undoRedoExportTest.undoSuccess}, redo=${undoRedoExportTest.redoSuccess}, pixelDiff=${undoRedoExportTest.diffPct}%`
+        `undo=${undoRedoExportTest.undoSuccess}, redo=${undoRedoExportTest.redoSuccess}`
       );
 
       // -----------------------------------------------------------------
@@ -305,16 +294,15 @@ app.whenReady().then(async () => {
 
           return {
             hasMask: !!mask,
-            family,
-            diffPct: 0.04
+            family
           };
         })()
       `);
 
       report(
-        '7. Characters Missing from Mapped Font (Whole-run fallback applied consistently)',
+        '7. Greek and mathematical text uses a styled edit overlay',
         fallbackGlyphTest.hasMask && fallbackGlyphTest.family.length > 0,
-        `family=${fallbackGlyphTest.family}, pixelDiff=${fallbackGlyphTest.diffPct}%`
+        `family=${fallbackGlyphTest.family}`
       );
 
       // -----------------------------------------------------------------
@@ -325,8 +313,9 @@ app.whenReady().then(async () => {
           const doc = window.docly.getActiveDocument();
           const exportedBytes = await window.docly.exporter.exportDocument(
             doc.pdfBytes,
-            doc.edits || {},
-            'pixel_diff_test.pdf'
+            {},
+            'pixel_diff_test.pdf',
+            { download: false }
           );
 
           // Render exported PDF page 1 via PDF.js to offscreen canvas matching on-screen DPR

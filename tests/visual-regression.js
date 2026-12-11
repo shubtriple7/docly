@@ -9,7 +9,7 @@ const path = require('path');
 class VisualRegressionHarness {
   constructor(baselineDir, diffDir) {
     this.baselineDir = baselineDir || path.join(__dirname, 'baselines');
-    this.diffDir = diffDir || path.join(__dirname, 'diffs');
+    this.diffDir = diffDir || path.join(process.env.DOCLY_TEST_ARTIFACTS || require('node:os').tmpdir(), 'diffs');
     this.ensureDirs();
   }
 
@@ -31,14 +31,7 @@ class VisualRegressionHarness {
     const totalPixels = size.width * size.height;
 
     if (!fs.existsSync(pngPath)) {
-      // First run: save baseline screenshot
-      fs.writeFileSync(pngPath, nativeImage.toPNG());
-      return {
-        isNew: true,
-        passed: true,
-        diffPercent: 0,
-        message: `Saved initial baseline for "${snapshotName}".`
-      };
+      return { passed: false, diffPercent: 100, message: 'Missing baseline for '+snapshotName };
     }
 
     // Load baseline image through Electron NativeImage

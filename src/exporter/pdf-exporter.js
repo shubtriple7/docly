@@ -5,8 +5,17 @@
  */
 
 import { renderEditedRun } from './shared-render.js';
+import { normalizePdfLink } from '../pdf-editor/pdf-link.js';
 
 export { renderEditedRun };
+
+export function hasDigitalSignature(pdfDoc) {
+  const { PDFName, PDFSignature } = window.PDFLib;
+  const signatureValue = PDFName.of('V');
+  return pdfDoc.catalog.has(PDFName.of('Perms')) || pdfDoc.getForm().getFields().some((field) =>
+    field instanceof PDFSignature && field.acroField.dict.has(signatureValue)
+  );
+}
 
 export class PdfExporter {
   constructor(store, eventBus) {
@@ -34,15 +43,25 @@ export class PdfExporter {
     return new Uint8Array(buf);
   }
 
-  async exportPdf(outputFileName = null) {
+  async exportPdf(outputFileName = null, options = {}) {
     const activeDoc = this.store.getState().documents.find(
       (d) => d.id === this.store.getState().activeDocId
     );
     if (!activeDoc || !activeDoc.pdfBytes) {
       throw new Error('No active PDF document loaded to export.');
     }
+    if (activeDoc.sourceEncrypted) throw new Error('Encrypted PDFs can be opened but cannot be saved or exported.');
+    if (options.preserveOriginal &&
+        !Object.values(activeDoc.edits || {}).some((edits) => edits?.length) &&
+        !Object.values(activeDoc.signatures || {}).some((signatures) => signatures?.length) &&
+        !Object.keys(activeDoc.formData || {}).length &&
+        !activeDoc.highlights?.length &&
+        !activeDoc.pdfAnnotations?.length &&
+        !activeDoc.inkStrokes?.length) {
+      return activeDoc.pdfBytes;
+    }
     const name = outputFileName || activeDoc.title || 'exported_document.pdf';
-    return this.exportDocument(activeDoc.pdfBytes, activeDoc.edits || {}, name);
+    return this.exportDocument(activeDoc.pdfBytes, activeDoc.edits || {}, name, options);
   }
 
   async exportDocument(pdfBytes, editsMap, outputFileName = 'edited_document.pdf', options = {}) {
@@ -52,7 +71,18 @@ export class PdfExporter {
     }
 
     const { PDFDocument, StandardFonts, degrees } = PDFLib;
-    const pdfDoc = await PDFDocument.load(pdfBytes);
+    let pdfDoc;
+    try {
+      pdfDoc = await PDFDocument.load(pdfBytes);
+    } catch (error) {
+      if (error instanceof PDFLib.EncryptedPDFError) {
+        throw new Error('Encrypted PDFs can be opened but cannot be saved or exported.');
+      }
+      throw error;
+    }
+    if (!options.forPrint && hasDigitalSignature(pdfDoc) && !window.confirm('Saving a new copy will invalidate existing digital signatures. Continue?')) {
+      return null;
+    }
 
     // Register fontkit for custom font embedding
     if (typeof window !== 'undefined' && window.fontkit) {
@@ -167,15 +197,16 @@ export class PdfExporter {
     }
 
     // 3. Fill and Flatten AcroForm Fields
-    if (activeDoc && activeDoc.formData) {
+    const formData = activeDoc?.formData || {};
+    if (Object.keys(formData).length || options.flattenForms === true) {
       try {
         const form = pdfDoc.getForm();
         if (form) {
           const fields = form.getFields();
           fields.forEach((field) => {
             const name = field.getName();
-            if (activeDoc.formData[name] !== undefined) {
-              const val = activeDoc.formData[name];
+            if (Object.hasOwn(formData, name)) {
+              const val = formData[name];
               const cName = field.constructor ? field.constructor.name : '';
               try {
                 if (cName.includes('PDFTextField') || typeof field.setText === 'function') {
@@ -205,12 +236,20 @@ export class PdfExporter {
             } else {
               form.updateFieldAppearances();
             }
-          } catch (appErr) {
+          } catch {
             try {
               form.updateFieldAppearances();
             } catch {}
           }
-          form.flatten();
+          if (options.flattenForms === true) {
+            form.flatten({ updateFieldAppearances: false });
+            for (const page of pages) {
+              const annotations = page.node.Annots();
+              for (let index = (annotations?.size() || 0) - 1; index >= 0; index--) {
+                if (!pdfDoc.context.lookup(annotations.get(index))) annotations.remove(index);
+              }
+            }
+          }
         }
       } catch (formErr) {
         console.warn('Form flattening warning:', formErr);
@@ -286,7 +325,113 @@ export class PdfExporter {
       }
     }
 
+    // 5. Export Inserted Annotations (Shapes, Images, Links, Notes) & Ink Strokes
+    if (activeDoc && Array.isArray(activeDoc.pdfAnnotations) && activeDoc.pdfAnnotations.length > 0) {
+      const { rgb, PDFName, PDFString } = PDFLib;
+      for (const annot of activeDoc.pdfAnnotations) {
+        const page = pages[(annot.pageNum || 1) - 1];
+        if (!page) continue;
+        try {
+          if (annot.type === 'shape') {
+            if (annot.shapeType === 'ellipse') {
+              page.drawEllipse({
+                x: annot.pdfX + annot.pdfWidth / 2,
+                y: annot.pdfY + annot.pdfHeight / 2,
+                xScale: annot.pdfWidth / 2,
+                yScale: annot.pdfHeight / 2,
+                borderColor: rgb(0, 0.47, 0.83),
+                borderWidth: 2,
+                color: rgb(0, 0.47, 0.83),
+                opacity: 0.15
+              });
+            } else {
+              page.drawRectangle({
+                x: annot.pdfX,
+                y: annot.pdfY,
+                width: annot.pdfWidth,
+                height: annot.pdfHeight,
+                borderColor: rgb(0, 0.47, 0.83),
+                borderWidth: 2,
+                color: rgb(0, 0.47, 0.83),
+                opacity: annot.shapeType === 'line' ? 0.9 : 0.15
+              });
+            }
+          } else if (annot.type === 'image' && annot.dataUrl) {
+            const base64Data = annot.dataUrl.split(',')[1];
+            if (base64Data) {
+              const raw = atob(base64Data);
+              const imgBytes = new Uint8Array(raw.length);
+              for (let i = 0; i < raw.length; i++) imgBytes[i] = raw.charCodeAt(i);
+              const embedded = annot.dataUrl.includes('image/jpeg') || annot.dataUrl.includes('image/jpg')
+                ? await pdfDoc.embedJpg(imgBytes)
+                : await pdfDoc.embedPng(imgBytes);
+              page.drawImage(embedded, {
+                x: annot.pdfX,
+                y: annot.pdfY,
+                width: annot.pdfWidth,
+                height: annot.pdfHeight
+              });
+            }
+          } else if (annot.type === 'link') {
+            const url = normalizePdfLink(annot.url);
+            if (!url) continue;
+            const linkDict = pdfDoc.context.obj({
+              Type: 'Annot',
+              Subtype: 'Link',
+              Rect: [annot.pdfX, annot.pdfY, annot.pdfX + (annot.pdfWidth || 120), annot.pdfY + (annot.pdfHeight || 20)],
+              Border: [0, 0, 1],
+              C: [0, 0.47, 0.83],
+              A: pdfDoc.context.obj({ Type: 'Action', S: 'URI', URI: PDFString.of(url) })
+            });
+            const ref = pdfDoc.context.register(linkDict);
+            let annots = page.node.Annots();
+            if (!annots) {
+              annots = pdfDoc.context.obj([]);
+              page.node.set(PDFName.of('Annots'), annots);
+            }
+            annots.push(ref);
+            page.drawText(url, { x: annot.pdfX + 2, y: annot.pdfY + 5, size: 10, font: stdHelvetica, color: rgb(0, 0.47, 0.83) });
+          } else if (annot.type === 'note' && annot.text) {
+            const noteDict = pdfDoc.context.obj({
+              Type: 'Annot',
+              Subtype: 'Text',
+              Rect: [annot.pdfX, annot.pdfY, annot.pdfX + 24, annot.pdfY + 24],
+              Contents: PDFString.of(annot.text),
+              C: [0.98, 0.75, 0.18],
+              Open: false
+            });
+            const ref = pdfDoc.context.register(noteDict);
+            let annots = page.node.Annots();
+            if (!annots) {
+              annots = pdfDoc.context.obj([]);
+              page.node.set(PDFName.of('Annots'), annots);
+            }
+            annots.push(ref);
+          }
+        } catch (annotErr) {
+          console.warn('Error exporting PDF annotation:', annotErr);
+        }
+      }
+    }
+
+    if (activeDoc && Array.isArray(activeDoc.inkStrokes) && activeDoc.inkStrokes.length > 0) {
+      const { rgb } = PDFLib;
+      for (const stroke of activeDoc.inkStrokes) {
+        const page = pages[(stroke.pageNum || 1) - 1];
+        if (!page || !stroke.points || stroke.points.length < 2) continue;
+        for (let i = 1; i < stroke.points.length; i++) {
+          page.drawLine({
+            start: stroke.points[i - 1],
+            end: stroke.points[i],
+            thickness: stroke.width || 2,
+            color: rgb(0.83, 0.18, 0.18)
+          });
+        }
+      }
+    }
+
     const exportedBytes = await pdfDoc.save();
+    if (options.download === false) return exportedBytes;
 
     // Trigger download in browser / electron
     const blob = new Blob([exportedBytes], { type: 'application/pdf' });

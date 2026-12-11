@@ -17,7 +17,7 @@ const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
-const ARTIFACTS_DIR = 'C:/Users/gamin/.gemini/antigravity/brain/a0b2104f-3f55-4459-8b55-9725d8437c15';
+const ARTIFACTS_DIR = process.env.DOCLY_TEST_ARTIFACTS || require('node:os').tmpdir();
 
 // ── In-Memory IPC Mock for Test Runner ──
 let memorySessionJournal = null;
@@ -80,7 +80,7 @@ app.whenReady().then(async () => {
     console.log(`${mark}: ${name} ${details ? `(${details})` : ''}`);
   }
 
-  await win.loadURL('http://localhost:3000');
+  await win.loadURL(process.env.DOCLY_TEST_ORIGIN || 'http://127.0.0.1:3000');
 
   // Wait until window.docly is initialized
   for (let i = 0; i < 50; i++) {
@@ -369,12 +369,12 @@ app.whenReady().then(async () => {
     const winConfig = b.win || {};
     const hasNsis = (winConfig.target || []).some(t => t === 'nsis' || t.target === 'nsis');
     const hasPortable = (winConfig.target || []).some(t => t === 'portable' || t.target === 'portable');
-    const hasAssociations = (winConfig.fileAssociations || []).length >= 4;
+    const hasAssociations = (winConfig.fileAssociations || []).map((entry) => entry.ext).join(',') === 'pdf';
     const hasIcons = fs.existsSync(path.join(__dirname, '../assets/docly_icon.ico')) && fs.existsSync(path.join(__dirname, '../assets/docly_icon.png'));
 
     const gate7Passed = hasNsis && hasPortable && hasAssociations && hasIcons;
     report('7. Windows Packaging & Installer Configuration (NSIS, Portable, File Associations & Icons)', gate7Passed,
-      `nsis=${hasNsis}, portable=${hasPortable}, associations=${(winConfig.fileAssociations || []).length}/4, icons=${hasIcons}`);
+      `nsis=${hasNsis}, portable=${hasPortable}, associations=${(winConfig.fileAssociations || []).length}/1, icons=${hasIcons}`);
 
     // ─────────────────────────────────────────────────────────────────
     // GATE 8: CLOUD SYNC ARCHITECTURE SPECIFICATION

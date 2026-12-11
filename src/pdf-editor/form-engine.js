@@ -37,7 +37,8 @@ export class FormEngine {
       annotations.forEach((annot) => {
         // Look for Widget annotations (AcroForm fields)
         if (annot.subtype === 'Widget' || annot.fieldType) {
-          const rect = viewport.convertToViewportRectangle(annot.rect);
+          const [x1, y1, x2, y2] = annot.rect;
+          const rect = [...viewport.convertToViewportPoint(x1, y1), ...viewport.convertToViewportPoint(x2, y2)];
           const minX = Math.min(rect[0], rect[2]);
           const minY = Math.min(rect[1], rect[3]);
           const width = Math.abs(rect[2] - rect[0]);
@@ -73,7 +74,7 @@ export class FormEngine {
   /**
    * Render interactive HTML form controls on page overlay
    */
-  renderFormFieldsOnPage(pageWrap, fields, pageNum) {
+  renderFormFieldsOnPage(pageWrap, fields, _pageNum) {
     if (!pageWrap || !fields || fields.length === 0) return;
 
     let formLayer = pageWrap.querySelector('.page-form-layer');
@@ -89,7 +90,13 @@ export class FormEngine {
     formLayer.innerHTML = '';
 
     const activeDoc = this.store.getState().documents.find((d) => d.id === this.store.getState().activeDocId);
-    if (!activeDoc.formData) activeDoc.formData = {};
+    if (!activeDoc.formData) activeDoc.formData = Object.create(null);
+
+    const setFieldValue = (name, value) => {
+      activeDoc.formData[name] = value;
+      activeDoc.isModified = true;
+      this.eventBus.emit('form:changed', { name, value });
+    };
 
     fields.forEach((field) => {
       const wrap = document.createElement('div');
@@ -114,8 +121,7 @@ export class FormEngine {
           textarea.placeholder = field.name;
           textarea.disabled = field.readOnly;
           textarea.addEventListener('input', (e) => {
-            activeDoc.formData[field.name] = e.target.value;
-            this.eventBus.emit('form:changed', { name: field.name, value: e.target.value });
+            setFieldValue(field.name, e.target.value);
           });
           wrap.appendChild(textarea);
         } else {
@@ -127,8 +133,7 @@ export class FormEngine {
           input.placeholder = field.name;
           input.disabled = field.readOnly;
           input.addEventListener('input', (e) => {
-            activeDoc.formData[field.name] = e.target.value;
-            this.eventBus.emit('form:changed', { name: field.name, value: e.target.value });
+            setFieldValue(field.name, e.target.value);
           });
           wrap.appendChild(input);
         }
@@ -141,8 +146,7 @@ export class FormEngine {
         checkbox.checked = Boolean(savedVal);
         checkbox.disabled = field.readOnly;
         checkbox.addEventListener('change', (e) => {
-          activeDoc.formData[field.name] = e.target.checked;
-          this.eventBus.emit('form:changed', { name: field.name, value: e.target.checked });
+          setFieldValue(field.name, e.target.checked);
         });
         wrap.appendChild(checkbox);
       }
@@ -155,8 +159,7 @@ export class FormEngine {
         radio.checked = Boolean(savedVal);
         radio.disabled = field.readOnly;
         radio.addEventListener('change', (e) => {
-          activeDoc.formData[field.name] = e.target.checked;
-          this.eventBus.emit('form:changed', { name: field.name, value: e.target.checked });
+          setFieldValue(field.name, e.target.checked);
         });
         wrap.appendChild(radio);
       }
@@ -177,8 +180,7 @@ export class FormEngine {
         });
 
         select.addEventListener('change', (e) => {
-          activeDoc.formData[field.name] = e.target.value;
-          this.eventBus.emit('form:changed', { name: field.name, value: e.target.value });
+          setFieldValue(field.name, e.target.value);
         });
         wrap.appendChild(select);
       }

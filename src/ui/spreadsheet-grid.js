@@ -1,3 +1,5 @@
+import { coordinate, evaluateExpression, numeric } from './spreadsheet-formula.js';
+
 /**
  * Docly Spreadsheet Grid
  * Complete ONLYOFFICE-compatible Excel engine supporting:
@@ -24,6 +26,30 @@ export class SpreadsheetGrid {
   init() {
     if (!this.container) return;
     this.render();
+  }
+
+  getState(editingCell) {
+    const cells = Object.fromEntries(
+      Object.entries(this.data).map(([coord, cell]) => [coord, cell.raw])
+    );
+    if (editingCell) cells[editingCell.dataset.coord] = editingCell.textContent;
+    return { rows: this.rows, cols: this.cols, cells };
+  }
+
+  loadState(state) {
+    this.rows = Number.isInteger(state?.rows) && state.rows >= 1 && state.rows <= 1000 ? state.rows : 40;
+    this.cols = Number.isInteger(state?.cols) && state.cols >= 1 && state.cols <= 26 ? state.cols : 16;
+    this.data = Object.create(null);
+    for (const [coord, raw] of Object.entries(state?.cells || {})) {
+      if (!/^[A-Z][1-9]\d{0,3}$/.test(coord) || !['number', 'string'].includes(typeof raw)) continue;
+      if (coord.charCodeAt(0) - 65 >= this.cols || Number(coord.slice(1)) > this.rows) continue;
+      this.data[coord] = { raw, value: raw };
+    }
+    this.selectedCell = 'A1';
+    this.selectionRange = { start: 'A1', end: 'A1' };
+    this.filters = {};
+    this.render();
+    this.recomputeAllFormulas();
   }
 
   render() {
@@ -81,15 +107,20 @@ export class SpreadsheetGrid {
 
   bindEvents() {
     const formulaInput = this.container.querySelector('#sheet-formula-input');
-    const activeLabel = this.container.querySelector('#sheet-active-cell');
+
 
     this.container.querySelectorAll('.sheet-cell').forEach((cell) => {
       cell.addEventListener('focus', () => {
         this.selectCell(cell.dataset.coord);
       });
 
+      cell.addEventListener('input', () => this.onChange?.(cell));
+
       cell.addEventListener('blur', () => {
-        this.setCellValue(cell.dataset.coord, cell.textContent);
+        const coord = cell.dataset.coord;
+        if (cell.textContent !== String(this.data[coord]?.value ?? '')) {
+          this.setCellValue(coord, cell.textContent);
+        }
       });
 
       cell.addEventListener('keydown', (e) => {
@@ -203,6 +234,7 @@ export class SpreadsheetGrid {
 
     // Re-evaluate dependent formula cells across the sheet
     this.recomputeAllFormulas();
+    this.onChange?.();
     return computed;
   }
 
@@ -219,91 +251,62 @@ export class SpreadsheetGrid {
   }
 
   evaluateFormula(expr) {
-    const upper = String(expr).slice(1).trim();
-
-    // 1. SUM(A1:A5)
-    if (/^SUM\(/i.test(upper)) {
-      const inside = upper.match(/^SUM\((.*)\)$/i);
-      if (inside) {
-        const values = this.getRangeValues(inside[1].toUpperCase());
-        return values.reduce((acc, v) => acc + (parseFloat(v) || 0), 0);
-      }
-    }
-
-    // 2. AVERAGE(A1:A5)
-    if (/^AVERAGE\(/i.test(upper)) {
-      const inside = upper.match(/^AVERAGE\((.*)\)$/i);
-      if (inside) {
-        const values = this.getRangeValues(inside[1].toUpperCase());
-        if (values.length === 0) return 0;
-        const sum = values.reduce((acc, v) => acc + (parseFloat(v) || 0), 0);
-        return Math.round((sum / values.length) * 100) / 100;
-      }
-    }
-
-    // 3. MIN(A1:A5)
-    if (/^MIN\(/i.test(upper)) {
-      const inside = upper.match(/^MIN\((.*)\)$/i);
-      if (inside) {
-        const values = this.getRangeValues(inside[1].toUpperCase()).map((v) => parseFloat(v)).filter((v) => !isNaN(v));
-        return values.length > 0 ? Math.min(...values) : 0;
-      }
-    }
-
-    // 4. MAX(A1:A5)
-    if (/^MAX\(/i.test(upper)) {
-      const inside = upper.match(/^MAX\((.*)\)$/i);
-      if (inside) {
-        const values = this.getRangeValues(inside[1].toUpperCase()).map((v) => parseFloat(v)).filter((v) => !isNaN(v));
-        return values.length > 0 ? Math.max(...values) : 0;
-      }
-    }
-
-    // 5. COUNT(A1:A5)
-    if (/^COUNT\(/i.test(upper)) {
-      const inside = upper.match(/^COUNT\((.*)\)$/i);
-      if (inside) {
-        const values = this.getRangeValues(inside[1].toUpperCase()).filter((v) => v !== '' && v !== null && v !== undefined);
-        return values.length;
-      }
-    }
-
-    // 6. IF(condition, trueVal, falseVal)
-    if (/^IF\(/i.test(upper)) {
-      const inside = upper.match(/^IF\((.*)\)$/i);
-      if (inside) {
-        const args = this.parseArguments(inside[1]);
-        if (args.length >= 2) {
-          const condResult = this.evaluateCondition(args[0]);
-          return condResult ? this.cleanArg(args[1]) : (args[2] ? this.cleanArg(args[2]) : '');
-        }
-      }
-    }
-
-    // 7. VLOOKUP(lookupValue, tableRange, colIndex, [exactMatch])
-    if (/^VLOOKUP\(/i.test(upper)) {
-      const inside = upper.match(/^VLOOKUP\((.*)\)$/i);
-      if (inside) {
-        const args = this.parseArguments(inside[1]);
-        if (args.length >= 3) {
-          return this.evaluateVLookup(args[0], args[1], parseInt(args[2], 10));
-        }
-      }
-    }
-
-    // 8. Math expressions (e.g. =(A1+B1)*2, =A1*0.1)
+    const outermost = !this.formulaStack;
+    if (outermost) this.formulaStack = new Set();
+    const expression = String(expr).slice(1).trim();
     try {
-      // Replace cell coordinates (e.g. A1, B2) with their numeric values
-      const resolved = upper.replace(/\b([A-Z][0-9]{1,3})\b/g, (match) => {
-        const cellVal = this.data[match] ? this.data[match].value : 0;
-        const num = parseFloat(cellVal);
-        return isNaN(num) ? 0 : num;
-      });
-      const sanitized = resolved.replace(/[^0-9+\-*/().% ]/g, '');
-      // eslint-disable-next-line no-new-func
-      return Function(`"use strict"; return (${sanitized})`)();
-    } catch {
-      return '#VALUE!';
+      const call = /^([a-z]+)\((.*)\)$/i.exec(expression);
+      if (!call) return evaluateExpression(expression, (key) => this.resolveFormulaCell(key));
+      const [, name, argument] = call;
+      const upper = name.toUpperCase();
+      if (upper === 'IF') {
+        const [condition, yes, no] = this.parseArguments(argument);
+        if (!condition || yes === undefined) return '#VALUE!';
+        const selected = evaluateExpression(condition, (key) => this.resolveFormulaCell(key)) ? yes : no;
+        return selected ? this.evaluateFormula('=' + selected) : '';
+      }
+      if (upper === 'VLOOKUP') {
+        const [key, range, column] = this.parseArguments(argument);
+        if (!key || !range || !Number.isInteger(Number(column))) return '#VALUE!';
+        return this.evaluateVLookup(key, range.toUpperCase().replaceAll('$', ''), Number(column));
+      }
+      if (!['SUM', 'AVERAGE', 'MIN', 'MAX', 'COUNT'].includes(upper)) return '#NAME?';
+      const values = this.parseArguments(argument).flatMap((part) =>
+        part.includes(':') || coordinate(part) ? this.getRangeValues(part) : [this.evaluateFormula('=' + part)]
+      );
+      const numbers = values.map(numeric).filter((value) => value !== null);
+      const total = numbers.reduce((sum, value) => sum + value, 0);
+      if (upper === 'SUM') return total;
+      if (upper === 'COUNT') return numbers.length;
+      if (upper === 'AVERAGE') return numbers.length ? total / numbers.length : '#DIV/0!';
+      if (!numbers.length) return 0;
+      return upper === 'MIN' ? Math.min(...numbers) : Math.max(...numbers);
+    } catch (error) {
+      return /^#[A-Z0-9/!?]+$/.test(error.message) ? error.message : '#VALUE!';
+    } finally {
+      if (outermost) this.formulaStack = null;
+    }
+  }
+
+  resolveFormulaCell(key) {
+    const cell = this.data[key];
+    if (!cell) return '';
+    if (!String(cell.raw).startsWith('=')) return cell.value;
+    const stack = this.formulaStack || new Set();
+    if (stack.has(key) || stack.size >= 128) throw new Error('#CIRC!');
+    stack.add(key);
+    try {
+      const previous = this.formulaStack;
+      this.formulaStack = stack;
+      try {
+        const result = this.evaluateFormula(cell.raw);
+        if (typeof result === 'string' && /^#[A-Z0-9/!?]+$/.test(result)) throw new Error(result);
+        return result;
+      } finally {
+        this.formulaStack = previous;
+      }
+    } finally {
+      stack.delete(key);
     }
   }
 
@@ -342,19 +345,6 @@ export class SpreadsheetGrid {
     return trimmed;
   }
 
-  evaluateCondition(condStr) {
-    try {
-      const resolved = condStr.replace(/\b([A-Z][0-9]{1,3})\b/g, (match) => {
-        const val = this.data[match] ? this.data[match].value : '';
-        return !isNaN(parseFloat(val)) ? parseFloat(val) : JSON.stringify(String(val));
-      });
-      // eslint-disable-next-line no-new-func
-      return Function(`"use strict"; return Boolean(${resolved})`)();
-    } catch {
-      return false;
-    }
-  }
-
   evaluateVLookup(lookupKey, rangeStr, colIndex) {
     const keyVal = this.cleanArg(lookupKey);
     const parts = rangeStr.split(':');
@@ -381,36 +371,20 @@ export class SpreadsheetGrid {
     return '#N/A';
   }
 
-  getRangeValues(rangeStr) {
-    const parts = rangeStr.split(':');
-    if (parts.length === 1) {
-      const coord = parts[0].trim();
-      const val = this.data[coord] ? this.data[coord].value : null;
-      return val !== null && val !== undefined ? [val] : [];
-    }
-    if (parts.length !== 2) return [];
-
-    const start = parts[0].trim();
-    const end = parts[1].trim();
-    const startCol = start.charCodeAt(0) - 65;
-    const startRow = parseInt(start.slice(1), 10);
-    const endCol = end.charCodeAt(0) - 65;
-    const endRow = parseInt(end.slice(1), 10);
-
-    const values = [];
-    for (let c = Math.min(startCol, endCol); c <= Math.max(startCol, endCol); c++) {
-      for (let r = Math.min(startRow, endRow); r <= Math.max(startRow, endRow); r++) {
-        const coord = `${String.fromCharCode(65 + c)}${r}`;
-        const val = this.data[coord] ? this.data[coord].value : null;
-        if (val !== null && val !== undefined && val !== '') {
-          values.push(val);
-        }
-      }
-    }
-    return values;
+  getRangeValues(range) {
+    const [start, end = start] = range.split(':').map(coordinate);
+    if (!start || !end) return [];
+    const left = Math.min(start.charCodeAt(0), end.charCodeAt(0));
+    const right = Math.max(start.charCodeAt(0), end.charCodeAt(0));
+    const top = Math.min(Number(start.slice(1)), Number(end.slice(1)));
+    const bottom = Math.max(Number(start.slice(1)), Number(end.slice(1)));
+    return Object.keys(this.data).filter((key) => {
+      const col = key.charCodeAt(0);
+      const row = Number(key.slice(1));
+      return col >= left && col <= right && row >= top && row <= bottom;
+    }).map((key) => this.resolveFormulaCell(key)).filter((value) => value !== '' && value != null);
   }
-
-  // ── Clipboard Operations ────────────────────────────────────────────────
+  // â”€â”€ Clipboard Operations â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   copySelection() {
     const raw = (this.data[this.selectedCell] && this.data[this.selectedCell].raw) || '';
     const value = (this.data[this.selectedCell] && this.data[this.selectedCell].value) || '';
@@ -443,7 +417,7 @@ export class SpreadsheetGrid {
     this.selectCell(nextCoord);
   }
 
-  // ── Row & Column Management ─────────────────────────────────────────────
+  // â”€â”€ Row & Column Management â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   insertRow(atRow = null) {
     const rIdx = atRow !== null ? atRow : parseInt(this.selectedCell.slice(1), 10);
     const newData = {};
@@ -460,6 +434,7 @@ export class SpreadsheetGrid {
     this.data = newData;
     this.rows += 1;
     this.render();
+    this.onChange?.();
   }
 
   deleteRow(atRow = null) {
@@ -480,6 +455,7 @@ export class SpreadsheetGrid {
     this.data = newData;
     this.rows = Math.max(1, this.rows - 1);
     this.render();
+    this.onChange?.();
   }
 
   insertColumn(atCol = null) {
@@ -499,6 +475,7 @@ export class SpreadsheetGrid {
     this.data = newData;
     this.cols += 1;
     this.render();
+    this.onChange?.();
   }
 
   deleteColumn(atCol = null) {
@@ -520,9 +497,10 @@ export class SpreadsheetGrid {
     this.data = newData;
     this.cols = Math.max(1, this.cols - 1);
     this.render();
+    this.onChange?.();
   }
 
-  // ── Sorting ─────────────────────────────────────────────────────────────
+  // â”€â”€ Sorting â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   sortActiveColumn(direction = 'asc') {
     const colChar = this.selectedCell.charAt(0);
     const rowsData = [];
@@ -569,9 +547,10 @@ export class SpreadsheetGrid {
     });
     this.data = newData;
     this.render();
+    this.onChange?.();
   }
 
-  // ── Chart Generator Modal ───────────────────────────────────────────────
+  // â”€â”€ Chart Generator Modal â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   openChartModal() {
     let modal = document.getElementById('sheet-chart-modal');
     if (!modal) {
@@ -735,7 +714,7 @@ export class SpreadsheetGrid {
     `;
   }
 
-  // ── CSV Import & Export ──────────────────────────────────────────────────
+  // â”€â”€ CSV Import & Export â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   toCSV() {
     const rows = [];
     for (let r = 1; r <= this.rows; r++) {
@@ -764,5 +743,6 @@ export class SpreadsheetGrid {
       });
     });
     this.render();
+    this.onChange?.();
   }
 }

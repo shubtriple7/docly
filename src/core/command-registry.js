@@ -61,6 +61,32 @@ export class CommandRegistry {
     return this.commands.get(id) || null;
   }
 
+  isUnavailableInPreview(cmd, context) {
+    return Boolean(context.activeDoc?.officeBytes) &&
+      (!['File', 'Help'].includes(cmd.category) || cmd.id.startsWith('file.export-'));
+  }
+
+  getDisabledReason(cmd, context) {
+    if (this.isUnavailableInPreview(cmd, context)) {
+      return 'This file is open in a read-only preview. Use Save for an unchanged copy.';
+    }
+    return typeof cmd.disabledReason === 'function' ? cmd.disabledReason(context) : cmd.disabledReason;
+  }
+
+  isCommandEnabled(cmd, context = {}) {
+    if (!cmd) return false;
+    if (this.isUnavailableInPreview(cmd, context)) return false;
+    if (
+      context.activeDoc &&
+      Array.isArray(cmd.supportedTypes) &&
+      !cmd.supportedTypes.includes('all') &&
+      !cmd.supportedTypes.includes(context.activeDoc.type)
+    ) {
+      return false;
+    }
+    return typeof cmd.enabled === 'function' ? cmd.enabled(context) : true;
+  }
+
   execute(id, context = {}) {
     const cmd = this.commands.get(id);
     if (!cmd) {
@@ -68,23 +94,28 @@ export class CommandRegistry {
       return false;
     }
 
-    if (typeof cmd.enabled === 'function' && !cmd.enabled(context)) {
-      const reason = typeof cmd.disabledReason === 'function'
-        ? cmd.disabledReason(context)
-        : cmd.disabledReason;
-      if (context.toasts) {
-        context.toasts.show(reason || 'Action not available.', 'warning');
+    const resolvedContext =
+      typeof window !== 'undefined' &&
+      window.docly &&
+      typeof window.docly.getExecutionContext === 'function'
+        ? window.docly.getExecutionContext(context)
+        : context;
+
+    if (!this.isCommandEnabled(cmd, resolvedContext)) {
+      const reason = this.getDisabledReason(cmd, resolvedContext);
+      if (resolvedContext.toasts) {
+        resolvedContext.toasts.show(reason || 'Action not available.', 'warning');
       }
       return false;
     }
 
     try {
-      const result = cmd.run(context);
+      const result = cmd.run(resolvedContext);
       return result !== false;
     } catch (err) {
       console.error(`Error executing command "${id}":`, err);
-      if (context.toasts) {
-        context.toasts.show(`Error: ${err.message}`, 'error');
+      if (resolvedContext.toasts) {
+        resolvedContext.toasts.show(`Error: ${err.message}`, 'error');
       }
       return false;
     }
@@ -101,7 +132,12 @@ export class CommandRegistry {
 
     el.addEventListener('click', (e) => {
       e.preventDefault();
-      const appContext = window.docly ? window.docly.getExecutionContext() : {};
+      const appContext =
+        typeof window !== 'undefined' &&
+        window.docly &&
+        typeof window.docly.getExecutionContext === 'function'
+          ? window.docly.getExecutionContext()
+          : {};
       this.execute(commandId, appContext);
     });
   }
@@ -111,18 +147,18 @@ export class CommandRegistry {
       const cmd = this.commands.get(commandId);
       if (!cmd) return;
 
-      const isEnabled = typeof cmd.enabled === 'function' ? cmd.enabled(context) : true;
+      const isEnabled = this.isCommandEnabled(cmd, context);
       if (isEnabled) {
         el.removeAttribute('disabled');
+        el.removeAttribute('aria-disabled');
         el.classList.remove('disabled');
         const shortcutHint = cmd.shortcut ? ` (${cmd.shortcut.toUpperCase()})` : '';
         el.title = `${cmd.name}${shortcutHint}`;
       } else {
         el.setAttribute('disabled', 'true');
+        el.setAttribute('aria-disabled', 'true');
         el.classList.add('disabled');
-        const reason = typeof cmd.disabledReason === 'function'
-          ? cmd.disabledReason(context)
-          : cmd.disabledReason;
+        const reason = this.getDisabledReason(cmd, context);
         el.title = reason || 'Not available for this document type';
       }
     });

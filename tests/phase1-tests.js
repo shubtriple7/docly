@@ -1,3 +1,4 @@
+const { fixtureBytes } = require('./pdf-fixtures');
 /**
  * Docly Phase 1 Acceptance Test Suite: Pixel-Accurate PDF Text Editing
  * Verifies font resolution, metric matching, dark-mode styling, zoom alignment,
@@ -5,7 +6,6 @@
  */
 
 const { app, BrowserWindow } = require('electron');
-const fs = require('fs');
 const path = require('path');
 const { VisualRegressionHarness } = require('./visual-regression');
 
@@ -32,7 +32,7 @@ app.whenReady().then(async () => {
     console.log(`${mark}: ${name} ${details ? `(${details})` : ''}`);
   }
 
-  win.loadURL('http://localhost:3000');
+  win.loadURL(process.env.DOCLY_TEST_ORIGIN || 'http://127.0.0.1:3000');
 
   win.webContents.on('did-finish-load', async () => {
     try {
@@ -40,13 +40,10 @@ app.whenReady().then(async () => {
       console.log('   DOCLY PHASE 1: PIXEL-ACCURATE PDF EDITING TESTS');
       console.log('======================================================\n');
 
-      const darkModePdfPath =
-        'C:/Users/gamin/Downloads/Computer_Networks_5Marks_SimpleEnglish_DarkMode.pdf';
-      const serifPdfPath =
-        'C:/Users/gamin/Downloads/Computer Networks Revision Notes for Repeated Questions.pdf';
 
-      const darkPdfBytes = Array.from(fs.readFileSync(darkModePdfPath));
-      const serifPdfBytes = Array.from(fs.readFileSync(serifPdfPath));
+
+      const darkPdfBytes = Array.from(await fixtureBytes('dark'));
+      const serifPdfBytes = Array.from(await fixtureBytes('serif'));
 
       // -----------------------------------------------------------------
       // TEST 1: Dark-Mode PDF Loading & Color Sampling (No White Boxes)

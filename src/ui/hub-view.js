@@ -1,116 +1,154 @@
-/**
- * Docly Hub View
- * The ONLYOFFICE Desktop Start Hub with Recent Files table, search filter,
- * drag-and-drop file opening, and quick creation cards.
- */
+/** Local file library shared by the home and editor workspaces. */
 
 export class HubView {
   constructor(store, eventBus, tabManager) {
     this.store = store;
     this.eventBus = eventBus;
     this.tabManager = tabManager;
+    this.view = 'recent';
+    this.filter = 'all';
+    this.search = '';
+    this.starred = new Set();
+    try {
+      const stored = JSON.parse(localStorage.getItem('docly_starred_files') || '[]');
+      if (Array.isArray(stored)) this.starred = new Set(stored.filter((path) => typeof path === 'string'));
+    } catch {}
+    try {
+      const recent = JSON.parse(localStorage.getItem('docly_recent_files') || '[]');
+      this.recentFiles = Array.isArray(recent) ? recent.filter((item) =>
+        item && typeof item.name === 'string' && typeof item.path === 'string'
+      ) : [];
+    } catch {
+      this.recentFiles = [];
+    }
+  }
+
+  recordRecent(doc) {
     this.recentFiles = [
-      {
-        name: 'Computer_Networks_5Marks_SimpleEnglish_DarkMode.pdf',
-        type: 'pdf',
-        date: 'Today, 01:30',
-        path: 'C:/Users/gamin/Downloads/Computer_Networks_5Marks_SimpleEnglish_DarkMode.pdf'
-      },
-      {
-        name: 'Annual_Financial_Budget_2026.xlsx',
-        type: 'xlsx',
-        date: 'Yesterday, 18:20',
-        path: 'Annual_Financial_Budget_2026.xlsx'
-      },
-      {
-        name: 'Engineering_Design_Sprint_Proposal.docx',
-        type: 'docx',
-        date: 'Nov 22, 2026',
-        path: 'Engineering_Design_Sprint_Proposal.docx'
-      }
-    ];
+      { name: doc.title, type: doc.type, date: new Date().toLocaleString(), path: doc.filePath },
+      ...this.recentFiles.filter((item) => item.path !== doc.filePath)
+    ].slice(0, 50);
+    try {
+      localStorage.setItem('docly_recent_files', JSON.stringify(this.recentFiles));
+    } catch {}
+    this.updateDocument(this.tabManager.getActiveDocument());
   }
 
   init() {
-    this.bindCreateCards();
-    this.bindOpenButton();
-    this.renderRecentTable();
-    this.bindSearchFilter();
+    this.lists = [...document.querySelectorAll('[data-workspace-files]')];
+    this.filters = [...document.querySelectorAll('[data-workspace-filter]')];
+    this.views = [...document.querySelectorAll('[data-workspace-view]')];
+    this.inputs = [...document.querySelectorAll('[data-workspace-search]')];
+    this.starButton = document.getElementById('workspace-star-btn');
+    this.views.forEach((button) => button.addEventListener('click', () => {
+      this.view = button.dataset.workspaceView;
+      this.renderRecentTable();
+    }));
+    this.filters.forEach((button) => button.addEventListener('click', () => {
+      this.filter = button.dataset.workspaceFilter;
+      this.renderRecentTable();
+    }));
+    this.inputs.forEach((input) => input.addEventListener('input', () => {
+      this.search = input.value;
+      this.renderRecentTable();
+    }));
+    this.starButton.addEventListener('click', () => {
+      const doc = this.tabManager.getActiveDocument();
+      if (!doc?.filePath) return;
+      if (this.starred.has(doc.filePath)) this.starred.delete(doc.filePath);
+      else this.starred.add(doc.filePath);
+      try {
+        localStorage.setItem('docly_starred_files', JSON.stringify([...this.starred]));
+      } catch {}
+      this.updateDocument(doc);
+    });
+    this.updateDocument(null);
     this.bindDragDrop();
   }
 
-  bindCreateCards() {
-    document.querySelectorAll('[data-create-type]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const type = btn.dataset.createType;
-        this.tabManager.createDocument(type);
-        this.eventBus.emit('view:changed', 'editor');
-      });
-    });
+  updateDocument(doc) {
+    const title = document.getElementById('workspace-document-title');
+    const description = document.getElementById('workspace-document-description');
+    document.getElementById('workspace-reader-toolbar').hidden = doc?.type !== 'pdf';
+    title.textContent = doc?.title || '';
+    description.textContent = doc ? doc.type.toUpperCase() + (doc.officeBytes ? ' · Read-only preview' : '') : '';
+    const starred = Boolean(doc?.filePath && this.starred.has(doc.filePath));
+    this.starButton.disabled = !doc?.filePath;
+    this.starButton.setAttribute('aria-pressed', String(starred));
+    this.starButton.setAttribute('aria-label', starred ? 'Remove star' : 'Star document');
+    this.renderRecentTable();
   }
 
-  bindOpenButton() {
-    const openBtn = document.getElementById('hub-open-file-btn');
-    if (openBtn) {
-      openBtn.addEventListener('click', (e) => {
-        e.preventDefault();
-        this.eventBus.emit('file:open-prompt');
-      });
+  renderRecentTable() {
+    const currentPath = this.tabManager.getActiveDocument()?.filePath;
+    const query = this.search.trim().toLowerCase();
+    const office = new Set(['docx', 'xlsx', 'pptx']);
+    const filtered = this.recentFiles.filter((file) => {
+      const type = String(file.type || '').toLowerCase();
+      return file.name.toLowerCase().includes(query)
+        && (this.view !== 'starred' || this.starred.has(file.path))
+        && (this.filter === 'all' || (this.filter === 'pdf' ? type === 'pdf' : office.has(type)));
+    });
+    this.inputs.forEach((input) => {
+      if (input.value !== this.search) input.value = this.search;
+    });
+    this.views.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.workspaceView === this.view)));
+    this.filters.forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.workspaceFilter === this.filter)));
+    for (const list of this.lists) {
+      const library = list.closest('.workspace-library');
+      library.querySelector('[data-workspace-list-title]').textContent = this.view === 'starred' ? 'Starred files' : 'Recent files';
+      library.querySelector('[data-workspace-count]').textContent = filtered.length + (filtered.length === 1 ? ' file' : ' files');
+      list.replaceChildren();
+      if (filtered.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'workspace-empty';
+        empty.textContent = query || this.filter !== 'all' ? 'No files match.' :
+          this.view === 'starred' ? 'No starred files yet.' : 'No recent files yet.';
+        list.appendChild(empty);
+        continue;
+      }
+      for (const file of filtered) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'workspace-file btn-open-recent file-cell';
+        if (file.path === currentPath) button.setAttribute('aria-current', 'true');
+        button.title = file.name;
+        button.addEventListener('click', () => this.openRecent(file));
+
+        const badge = document.createElement('span');
+        badge.className = 'workspace-file-badge';
+        const type = String(file.type || 'file').toLowerCase();
+        badge.dataset.format = type;
+        badge.textContent = type.toUpperCase();
+
+        const details = document.createElement('span');
+        details.className = 'workspace-file-details';
+        const label = document.createElement('strong');
+        label.textContent = file.name;
+        const date = document.createElement('span');
+        date.textContent = typeof file.date === 'string' ? file.date : '';
+        details.append(label, date);
+        button.append(badge, details);
+        if (this.starred.has(file.path)) {
+          const starred = document.createElement('span');
+          starred.className = 'workspace-file-star';
+          starred.setAttribute('aria-label', 'Starred');
+          button.appendChild(starred);
+        }
+        list.appendChild(button);
+      }
     }
   }
 
-  renderRecentTable(filter = '') {
-    const tbody = document.getElementById('hub-recent-tbody');
-    if (!tbody) return;
-
-    tbody.innerHTML = '';
-    const q = filter.toLowerCase().trim();
-    const filtered = this.recentFiles.filter((f) => f.name.toLowerCase().includes(q));
-
-    if (filtered.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: #888; padding: 24px;">No files found matching "${escapeHtml(filter)}"</td></tr>`;
-      return;
+  openRecent(file) {
+    if (this.store.getState().currentView === 'editor') {
+      const opened = this.store.getState().documents.find((doc) => doc.filePath === file.path);
+      if (opened) {
+        this.tabManager.switchDocument(opened.id);
+        return;
+      }
     }
-
-    filtered.forEach((file) => {
-      const tr = document.createElement('tr');
-      tr.innerHTML = `
-        <td>
-          <div class="file-cell" title="Open ${escapeHtml(file.name)}">
-            <span class="badge-icon ${file.type}">${file.type.toUpperCase().slice(0, 3)}</span>
-            <span>${escapeHtml(file.name)}</span>
-          </div>
-        </td>
-        <td style="color: #8c919d; text-transform: uppercase;">${file.type}</td>
-        <td style="color: #8c919d;">${file.date}</td>
-        <td style="text-align: right;">
-          <button class="btn-subtle btn-open-recent" style="padding: 3px 8px; font-size: 11px;">Open</button>
-        </td>
-      `;
-
-      tr.querySelector('.file-cell').addEventListener('click', () => {
-        this.openRecent(file);
-      });
-      tr.querySelector('.btn-open-recent').addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.openRecent(file);
-      });
-
-      tbody.appendChild(tr);
-    });
-  }
-
-  async openRecent(file) {
     this.eventBus.emit('file:open-recent', file);
-  }
-
-  bindSearchFilter() {
-    const input = document.getElementById('hub-filter-input');
-    if (input) {
-      input.addEventListener('input', (e) => {
-        this.renderRecentTable(e.target.value);
-      });
-    }
   }
 
   bindDragDrop() {
@@ -183,13 +221,4 @@ export class HubView {
       });
     }
   }
-}
-
-function escapeHtml(str) {
-  if (!str) return '';
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
 }

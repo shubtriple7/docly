@@ -1112,7 +1112,7 @@ window.ExamNotesApp = ExamReaderApp;
 
 window.addEventListener('DOMContentLoaded', () => {
   if (window.pdfjsLib) {
-    window.pdfjsLib.GlobalWorkerOptions.workerSrc = './vendor/pdf.worker.min.js';
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = './node_modules/pdfjs-dist/build/pdf.worker.min.mjs';
   }
   window.app = new ExamReaderApp();
 });

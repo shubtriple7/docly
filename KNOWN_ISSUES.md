@@ -22,7 +22,7 @@
 ## Windows release and distribution
 
 - The build has no publisher signature. A signed release, clean Windows account, older-version upgrade, actual Explorer file associations, portable relocation, and leftover registry or data checks still require verification.
-- The loose asset license inventory and exact notice for the separately vendored Tesseract worker remain incomplete. The production dependency audit and the development dependency audit are reported separately.
+- The [third-party notices](THIRD_PARTY_NOTICES.md) cover the loose fonts, PDF libraries, and OCR assets. The development-only packaging toolchain still has upstream dependency advisories.
 - Cloud sync remains a design document. The app has no implemented cloud sync.
 
 ## Human test pass

@@ -161,7 +161,7 @@ export class CommandPalette {
 
     // 3. Settings Items
     const settingsItems = [
-      { id: 'settings.theme-light', name: 'Theme: ONLYOFFICE Classic Light', category: 'Settings', shortcut: '', action: () => this.applyTheme('theme-onlyoffice') },
+      { id: 'settings.theme-light', name: 'Theme: Classic Light', category: 'Settings', shortcut: '', action: () => this.applyTheme('theme-onlyoffice') },
       { id: 'settings.theme-midnight', name: 'Theme: Midnight Charcoal Dark', category: 'Settings', shortcut: '', action: () => this.applyTheme('theme-dark') },
       { id: 'settings.theme-sepia', name: 'Theme: Sepia Eye-Care', category: 'Settings', shortcut: '', action: () => this.applyTheme('theme-sepia') },
       { id: 'settings.theme-high-contrast', name: 'Theme: High Contrast (WCAG AAA)', category: 'Settings', shortcut: '', action: () => this.applyTheme('theme-high-contrast') },
